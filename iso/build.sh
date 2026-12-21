@@ -41,6 +41,12 @@ ls config/bootloaders
   sed -i -E 's/set timeout=[0-9]+/set timeout=3/; s/^([[:space:]]*)timeout [0-9]+/\1timeout 30/' "$f"
   echo "boot menu timeout set in $f"
 done
+# GRUB (UEFI boot) ships with no timeout, so it would wait at the menu forever.
+g=config/bootloaders/grub-pc/grub.cfg
+if [ -f "$g" ]; then
+  printf '\nset default=0\nset timeout=3\n' >> "$g"
+  echo "boot menu timeout set in $g"
+fi
 # Show the BIOS boot menu on the serial port too (for automated boot tests).
 for f in config/bootloaders/isolinux/isolinux.cfg config/bootloaders/syslinux/syslinux.cfg; do
   [ -f "$f" ] && sed -i '1i serial 0 115200' "$f"
