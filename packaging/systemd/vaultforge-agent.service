@@ -1,0 +1,18 @@
+# Normally created by `vaultforge-agent install`. Kept here for reference and
+# for distros where you prefer to manage the unit yourself.
+[Unit]
+Description=VaultForge Backup Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/vaultforge-agent -config /etc/vaultforge/vaultforge.yaml run
+Restart=on-failure
+RestartSec=10
+# Needs root to read block devices, create LVM snapshots and read every file.
+User=root
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

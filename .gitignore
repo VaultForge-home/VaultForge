@@ -1,0 +1,17 @@
+# build output
+/bin/
+/dist/
+desktop/build/bin/
+desktop/frontend/dist/*
+!desktop/frontend/dist/.gitkeep
+desktop/frontend/node_modules/
+desktop/frontend/package.json.md5
+desktop/frontend/wailsjs/
+
+# local secrets and state — never commit these
+*.pem
+*.key
+vaultforge.yaml
+!packaging/vaultforge.example.yaml
+restic-password*
+.env

@@ -1,0 +1,74 @@
+# VaultForge agent configuration
+# Linux:   /etc/vaultforge/vaultforge.yaml        (chmod 600, owned by root)
+# Windows: C:\ProgramData\VaultForge\vaultforge.yaml
+
+server_name: mail-vps
+data_dir: /var/lib/vaultforge          # Windows: C:\ProgramData\VaultForge\state
+
+api:
+  # Listen on the NetBird (or LAN) address only, never a public interface.
+  listen: 100.64.0.10:7420
+  cert_file: /etc/vaultforge/agent.crt
+  key_file: /etc/vaultforge/agent.key
+  client_ca: /etc/vaultforge/desktop-ca.crt   # signs the desktop app's client cert
+
+# Every backup lands here first. Download it with WinSCP (see docs/winscp.md).
+local:
+  path: /var/backups/vaultforge         # Windows: D:\VaultForge
+
+restic:
+  binary: /usr/local/bin/restic
+  # The repository encryption key. Keep a copy OUTSIDE this server
+  # (password manager). Without it the backups cannot be decrypted.
+  password_file: /etc/vaultforge/restic-password
+
+targets:
+  - name: minio
+    endpoint: minio.hardy.internal:9000
+    use_ssl: true
+    bucket: vaultforge
+    prefix: ""
+    access_key: CHANGE_ME
+    secret_key: CHANGE_ME
+
+  - name: r2
+    endpoint: ACCOUNT_ID.r2.cloudflarestorage.com
+    use_ssl: true
+    region: auto
+    bucket: hardy-backups
+    access_key: CHANGE_ME
+    secret_key: CHANGE_ME
+    no_delete: true            # pair with an R2 bucket lock rule
+    bandwidth_limit_mbps: 50
+
+jobs:
+  # Daily incremental, deduplicated, encrypted file snapshot.
+  - id: nightly-files
+    kind: files
+    schedule: "0 2 * * *"
+    targets: [minio, r2]
+    paths: ["/"]
+    excludes: ["/var/backups/vaultforge", "/var/lib/docker/overlay2"]
+    pre_hooks:
+      - "mysqldump --all-databases --single-transaction | zstd > /var/backups/db/all.sql.zst"
+    retention: {daily: 7, weekly: 4, monthly: 12}
+
+  # Weekly bootable disk image, converted for Proxmox.
+  # Image an LVM snapshot or run from rescue mode for a consistent copy.
+  - id: weekly-image
+    kind: image
+    schedule: "0 3 * * 0"
+    device: /dev/vda
+    image_mode: skip-zero
+    format: qcow2
+    keep_images: 3
+    targets: [r2]
+
+  # Manual block-level backup of the whole disk (no schedule = manual only).
+  # Run from the desktop app or: vaultforge-agent backup manual-block
+  - id: manual-block
+    kind: image
+    device: /dev/vda
+    image_mode: every-sector
+    format: vmdk
+    keep_images: 1
