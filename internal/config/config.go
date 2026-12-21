@@ -101,10 +101,13 @@ type Job struct {
 	Retention Retention `yaml:"retention"`
 
 	// image jobs
-	Device     string `yaml:"device"`     // e.g. /dev/vda or \\.\PhysicalDrive0
-	ImageMode  string `yaml:"image_mode"` // "every-sector" | "skip-zero"
-	Format     string `yaml:"format"`     // "qcow2" | "vmdk" | "raw"
-	KeepImages int    `yaml:"keep_images"`
+	Device    string `yaml:"device"`     // e.g. /dev/vda or \\.\PhysicalDrive0
+	ImageMode string `yaml:"image_mode"` // "every-sector" | "skip-zero"
+	Format    string `yaml:"format"`     // "qcow2" | "vmdk" | "raw"
+	// Stream sends the image straight to the first target as .img.zst,
+	// without a local copy. For servers without room for a full image.
+	Stream     bool `yaml:"stream"`
+	KeepImages int  `yaml:"keep_images"`
 }
 
 // Retention is a grandfather-father-son policy.
@@ -184,6 +187,9 @@ func Parse(b []byte) (*Config, error) {
 			}
 			if j.Format == "" {
 				j.Format = "qcow2"
+			}
+			if j.Stream && len(j.Targets) == 0 {
+				return nil, fmt.Errorf("image job %q streams to S3 but has no targets", j.ID)
 			}
 			if j.ImageMode == "" {
 				j.ImageMode = "skip-zero"

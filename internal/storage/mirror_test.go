@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +76,30 @@ func TestMirrorNoDelete(t *testing.T) {
 	}
 	if res.Deleted != 0 || b.objs["p/old"] == nil {
 		t.Fatal("NoDelete target lost a file")
+	}
+}
+
+func (f *fakeBucket) Open(_ context.Context, key string) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader(string(f.objs[key]))), nil
+}
+
+func TestPullIsMirrorReversed(t *testing.T) {
+	src := t.TempDir()
+	write(t, src, "config", "cfg")
+	write(t, src, "data/aa/pack1", "packdata")
+	b := &fakeBucket{objs: map[string][]byte{}}
+	if _, err := Mirror(context.Background(), src, b, MirrorOptions{Prefix: "game-vps/files"}); err != nil {
+		t.Fatal(err)
+	}
+	dst := t.TempDir()
+	n, err := Pull(context.Background(), b, "game-vps/files", dst, nil)
+	if err != nil || n != 2 {
+		t.Fatalf("pulled %d, %v", n, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dst, "data", "aa", "pack1")); string(got) != "packdata" {
+		t.Fatal("content differs")
+	}
+	if n, _ := Pull(context.Background(), b, "game-vps/files", dst, nil); n != 0 {
+		t.Fatal("second pull should skip existing files")
 	}
 }

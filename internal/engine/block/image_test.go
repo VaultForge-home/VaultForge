@@ -62,3 +62,27 @@ func TestImageCancelled(t *testing.T) {
 		t.Fatal("partial file left behind")
 	}
 }
+
+func TestStreamAndExpand(t *testing.T) {
+	disk, want := makeDisk(t)
+	var buf bytes.Buffer
+	res, err := Stream(context.Background(), disk, &buf, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Size != int64(len(want)) {
+		t.Fatalf("size %d", res.Size)
+	}
+	if buf.Len() >= len(want) {
+		t.Fatalf("not compressed: %d >= %d", buf.Len(), len(want))
+	}
+	out := filepath.Join(t.TempDir(), "restored.raw")
+	n, err := Expand(context.Background(), &buf, out)
+	if err != nil || n != int64(len(want)) {
+		t.Fatalf("expand: %d %v", n, err)
+	}
+	got, _ := os.ReadFile(out)
+	if !bytes.Equal(got, want) {
+		t.Fatal("expanded image differs from the disk")
+	}
+}

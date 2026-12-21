@@ -70,7 +70,7 @@ func TestScriptIsValidBash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"VF-DONE", "releases/download/v0.2.0", "__NBIP__", "already installed"} {
+	for _, want := range []string{"VF-DONE", "releases/download/v0.2.0", "__NBIP__", "already installed", "stream: true", "__ROOTDISK__"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("script missing %q", want)
 		}

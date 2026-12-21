@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -85,6 +86,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/images", s.images)
 	mux.HandleFunc("POST /v1/export", s.export)
 	mux.HandleFunc("GET /v1/downloads/{name}", s.download)
+	mux.HandleFunc("POST /v1/reboot", s.reboot)
 	mux.HandleFunc("GET /v1/update", s.updateStatus)
 	mux.HandleFunc("POST /v1/update", s.updateNow)
 	return mux
@@ -250,6 +252,32 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]string{"started": jobs.ExportID})
+}
+
+// reboot restarts the server after a whole-server restore. The body must
+// name the server, so a stray request cannot reboot the wrong machine.
+func (s *Server) reboot(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirm string `json:"confirm"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
+	if req.Confirm != s.Runner.Cfg.ServerName {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "confirm must be the server name"})
+		return
+	}
+	if s.Runner.Busy() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a job is running"})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "rebooting in 3 seconds"})
+	go func() {
+		time.Sleep(3 * time.Second)
+		if runtime.GOOS == "windows" {
+			_ = exec.Command("shutdown", "/r", "/t", "0").Run()
+		} else {
+			_ = exec.Command("systemctl", "reboot").Run()
+		}
+	}()
 }
 
 var downloadName = regexp.MustCompile(`^[A-Za-z0-9._-]+\.(zip|ova)$`)

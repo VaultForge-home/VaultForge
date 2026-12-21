@@ -46,8 +46,12 @@ func (r *Runner) LocalImages() []ImageInfo {
 	return out
 }
 
-// Images lists disk images available for export (remote ones in a later version).
-func (r *Runner) Images(ctx context.Context) []ImageInfo { return r.LocalImages() }
+// Images lists disk images available for export, local and streamed, newest first.
+func (r *Runner) Images(ctx context.Context) []ImageInfo {
+	all := append(r.LocalImages(), r.remoteImages(ctx)...)
+	sort.Slice(all, func(i, j int) bool { return all[i].Created.After(all[j].Created) })
+	return all
+}
 
 // ExportRequest is POST /v1/export.
 type ExportRequest struct {
@@ -106,7 +110,7 @@ func (r *Runner) Export(ctx context.Context, req ExportRequest) (Run, error) {
 }
 
 func (r *Runner) export(ctx context.Context, req ExportRequest) (string, error) {
-	imgs := r.LocalImages()
+	imgs := r.Images(ctx)
 	if len(imgs) == 0 {
 		return "", errors.New("this server has no disk images yet; run an image job first")
 	}
@@ -125,12 +129,19 @@ func (r *Runner) export(ctx context.Context, req ExportRequest) (string, error) 
 			return "", fmt.Errorf("no image named %s", req.Image)
 		}
 	}
-	src := filepath.Join(r.ServerDir(), "images", img.Name)
 	work := filepath.Join(r.Cfg.DataDir, "tmp")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return "", err
 	}
-	base := strings.TrimSuffix(img.Name, filepath.Ext(img.Name))
+	base := strings.TrimSuffix(strings.TrimSuffix(img.Name, ".zst"), filepath.Ext(strings.TrimSuffix(img.Name, ".zst")))
+	src := filepath.Join(r.ServerDir(), "images", img.Name)
+	if img.Source != "local" {
+		src = filepath.Join(work, base+".img")
+		defer os.Remove(src)
+		if err := r.fetchImage(ctx, img, src); err != nil {
+			return "", err
+		}
+	}
 	name := req.VM.Name
 	if name == "" {
 		name = r.Cfg.ServerName

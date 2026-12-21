@@ -175,14 +175,19 @@ func (r *Runner) RunJob(ctx context.Context, id string) (Run, error) {
 	r.Log.Info("job started", "job", id, "kind", j.Kind)
 
 	var localDir string
-	switch j.Kind {
-	case config.KindFiles:
+	switch {
+	case j.Kind == config.KindFiles:
 		localDir, err = r.runFiles(ctx, j, &run)
-	case config.KindImage:
+	case j.Kind == config.KindImage && j.Stream:
+		err = r.runImageStream(ctx, j, &run)
+	case j.Kind == config.KindImage:
 		localDir, err = r.runImage(ctx, j, &run)
 	}
 	if err != nil {
 		run.Status, run.Message = Failed, err.Error()
+	} else if j.Stream {
+		run.Status = Succeeded
+		run.Copies = []string{j.Targets[0]}
 	} else {
 		run.Status = Succeeded
 		run.Copies = []string{"local"}
@@ -220,6 +225,9 @@ func (r *Runner) runFiles(ctx context.Context, j *config.Job, run *Run) (string,
 		}
 	}()
 	rs := r.Restic()
+	if err := r.seedFromTargets(ctx, j.ID); err != nil {
+		return "", err
+	}
 	if err := rs.Init(ctx); err != nil {
 		return "", err
 	}

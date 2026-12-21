@@ -41,8 +41,8 @@ export async function render() {
       <details><summary class="muted">Use an SSH key instead</summary><label class="field">Private key<textarea id="key" rows="4" class="mono"></textarea></label></details>
       <h2>Backup plan</h2>
       <div class="grid two" role="radiogroup" aria-label="Backup plan">
-        <label class="card check choice"><input type="radio" name="plan" value="recommended" checked><span><b>Recommended</b><br><span class="muted">Nightly files to local + S3 · keep 7 daily, 4 weekly, 6 monthly</span></span></label>
-        <label class="card check choice"><input type="radio" name="plan" value="files"><span><b>Files only</b><br><span class="muted">Same, without weekly disk images</span></span></label>
+        <label class="card check choice"><input type="radio" name="plan" value="recommended" checked><span><b>Recommended</b><br><span class="muted">Nightly files to local + S3 (keep 7 daily, 4 weekly, 6 monthly) · weekly bootable disk image streamed to S3</span></span></label>
+        <label class="card check choice"><input type="radio" name="plan" value="files"><span><b>Files only</b><br><span class="muted">Nightly files only, no disk images</span></span></label>
       </div>
       ${fp ? `<div class="notice" id="fpbox">Server fingerprint: <span class="mono">${esc(fp)}</span><br>If you can, compare it with <span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</span> on the server.</div>` : ''}
       <div class="row"><button class="primary grow" id="go">${fp ? 'Fingerprint matches: install & protect' : 'Install & protect'}</button></div>

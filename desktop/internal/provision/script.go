@@ -73,6 +73,15 @@ func BuildConfig(name string, plan BackupPlan, targets []config.S3Target) ([]byt
 			Retention: config.Retention{Daily: 7, Weekly: 4, Monthly: 6},
 		}},
 	}
+	if plan == PlanRecommended && len(targets) > 0 {
+		// Weekly bootable image, streamed straight to the first target so
+		// the server never needs room for a full local copy.
+		cfg.Jobs = append(cfg.Jobs, config.Job{
+			ID: "weekly-image", Kind: config.KindImage, Schedule: "0 3 * * 0",
+			Device: "__ROOTDISK__", ImageMode: "skip-zero", Format: "raw",
+			Stream: true, Targets: names[:1], KeepImages: 2,
+		})
+	}
 	// Round-trip through the validator so the app never ships a bad config.
 	b, err := yaml.Marshal(&cfg)
 	if err != nil {

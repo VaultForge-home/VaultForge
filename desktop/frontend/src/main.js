@@ -5,8 +5,9 @@ import * as restore from './views/restore.js';
 import * as add from './views/add.js';
 import * as updates from './views/updates.js';
 import * as settings from './views/settings.js';
+import * as recovery from './views/recovery.js';
 
-const views = { servers, restore, add, updates, settings };
+const views = { servers, restore, recovery, add, updates, settings };
 
 function route() {
   const [name, ...rest] = (location.hash.slice(1) || 'servers').split('/');
