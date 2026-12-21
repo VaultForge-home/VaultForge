@@ -40,9 +40,24 @@ func ParseFormat(s string) (Format, error) {
 	return "", fmt.Errorf("unknown disk format %q (want qcow2, vmdk, vhdx, vdi or raw)", s)
 }
 
+// FormatOf guesses a disk file's format from its extension.
+func FormatOf(path string) Format {
+	switch {
+	case strings.HasSuffix(path, ".qcow2"):
+		return QCOW2
+	case strings.HasSuffix(path, ".vmdk"):
+		return VMDK
+	case strings.HasSuffix(path, ".vhdx"):
+		return VHDX
+	case strings.HasSuffix(path, ".vdi"):
+		return VDI
+	}
+	return Raw
+}
+
 // ConvertArgs builds the qemu-img command line. Exposed for tests.
 func ConvertArgs(src, dst string, to Format) []string {
-	args := []string{"convert", "-p", "-f", "raw", "-O", string(to)}
+	args := []string{"convert", "-p", "-f", string(FormatOf(src)), "-O", string(to)}
 	switch to {
 	case VMDK:
 		// streamOptimized is what ESXi/OVF imports expect; it is also compressed.
@@ -61,8 +76,8 @@ func Convert(ctx context.Context, qemuImg, src, dst string, to Format) error {
 	if qemuImg == "" {
 		qemuImg = "qemu-img"
 	}
-	if to == Raw {
-		return fmt.Errorf("source is already raw")
+	if FormatOf(src) == to {
+		return fmt.Errorf("source is already %s", to)
 	}
 	out, err := exec.CommandContext(ctx, qemuImg, ConvertArgs(src, dst, to)...).CombinedOutput()
 	if err != nil {

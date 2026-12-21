@@ -29,7 +29,15 @@ function card(s) {
 
 export async function render() {
   const list = state.servers;
-  const protectedN = list.filter((s) => s.online && s.status?.jobs?.some((j) => j.kind === 'files' && j.last?.status === 'succeeded')).length;
+  // Needs attention: offline, or the last file backup did not succeed.
+  // A server busy with its first backup is not a problem yet.
+  const attention = (s) => {
+    if (!s.online) return true;
+    const files = (s.status?.jobs ?? []).filter((j) => j.kind === 'files');
+    if (files.some((j) => j.running)) return false;
+    return !files.some((j) => j.last?.status === 'succeeded');
+  };
+  const protectedN = list.filter((s) => !attention(s)).length;
   const banner = list.length === 0 ? ''
     : protectedN === list.length
       ? `<div class="notice good" role="status"><b>All ${list.length} servers are protected.</b> Each has a recent backup.</div>`

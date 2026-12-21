@@ -13,12 +13,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"time"
 
+	"github.com/VaultForge-home/vaultforge/internal/engine/files"
 	"github.com/VaultForge-home/vaultforge/internal/jobs"
 	"github.com/VaultForge-home/vaultforge/internal/update"
 )
@@ -44,6 +48,16 @@ type Status struct {
 	OS      string      `json:"os"`
 	Uptime  string      `json:"uptime"`
 	Jobs    []JobStatus `json:"jobs"`
+	Targets []string    `json:"targets"`
+	// Tasks are restores and VM exports started from the app.
+	Tasks map[string]TaskStatus `json:"tasks"`
+}
+
+// TaskStatus is a restore or export: running now, and the last result.
+type TaskStatus struct {
+	Running  bool           `json:"running"`
+	Progress *jobs.Progress `json:"progress,omitempty"`
+	Last     *jobs.Run      `json:"last,omitempty"`
 }
 
 // JobStatus is one job in the status response.
@@ -66,6 +80,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/history", s.history)
 	mux.HandleFunc("POST /v1/jobs/{id}/run", s.runJob)
 	mux.HandleFunc("GET /v1/snapshots", s.snapshots)
+	mux.HandleFunc("GET /v1/browse", s.browse)
+	mux.HandleFunc("POST /v1/restore", s.restore)
+	mux.HandleFunc("GET /v1/images", s.images)
+	mux.HandleFunc("POST /v1/export", s.export)
+	mux.HandleFunc("GET /v1/downloads/{name}", s.download)
 	mux.HandleFunc("GET /v1/update", s.updateStatus)
 	mux.HandleFunc("POST /v1/update", s.updateNow)
 	return mux
@@ -83,7 +102,17 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 			last[r.JobID] = r
 		}
 	}
-	st := Status{Server: cfg.ServerName, Version: Version, OS: runtime.GOOS + "/" + runtime.GOARCH, Uptime: time.Since(s.started).Round(time.Second).String()}
+	st := Status{Server: cfg.ServerName, Version: Version, OS: runtime.GOOS + "/" + runtime.GOARCH, Uptime: time.Since(s.started).Round(time.Second).String(), Tasks: map[string]TaskStatus{}}
+	for _, t := range cfg.Targets {
+		st.Targets = append(st.Targets, t.Name)
+	}
+	for _, id := range []string{jobs.RestoreID, jobs.ExportID} {
+		ts := TaskStatus{Running: s.Runner.IsRunning(id), Progress: s.Runner.Progress(id)}
+		if r, ok := last[id]; ok {
+			ts.Last = &r
+		}
+		st.Tasks[id] = ts
+	}
 	for _, j := range cfg.Jobs {
 		js := JobStatus{ID: j.ID, Kind: string(j.Kind), Schedule: j.Schedule, Targets: j.Targets, Running: s.Runner.IsRunning(j.ID), Progress: s.Runner.Progress(j.ID)}
 		if t, ok := next[j.ID]; ok {
@@ -126,7 +155,12 @@ func (s *Server) runJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) snapshots(w http.ResponseWriter, r *http.Request) {
-	snaps, err := s.Runner.Restic().Snapshots(r.Context())
+	rs, err := s.Runner.ResticFor(r.URL.Query().Get("source"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	snaps, err := rs.Snapshots(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -159,6 +193,77 @@ func (s *Server) updateNow(w http.ResponseWriter, _ *http.Request) {
 		}
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "checking"})
+}
+
+func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	rs, err := s.Runner.ResticFor(q.Get("source"))
+	if err == nil {
+		snap := q.Get("snapshot")
+		if snap == "" {
+			snap = "latest"
+		}
+		var nodes []files.Node
+		if nodes, err = rs.List(r.Context(), snap, q.Get("path")); err == nil {
+			writeJSON(w, http.StatusOK, nodes)
+			return
+		}
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+}
+
+func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
+	var req jobs.RestoreRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if s.Runner.Busy() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a backup or restore is already running"})
+		return
+	}
+	go func() {
+		if _, err := s.Runner.Restore(context.Background(), req); err != nil {
+			s.Log.Error("restore failed", "err", err)
+		}
+	}()
+	writeJSON(w, http.StatusAccepted, map[string]string{"started": jobs.RestoreID})
+}
+
+func (s *Server) images(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.Runner.Images(context.Background()))
+}
+
+func (s *Server) export(w http.ResponseWriter, r *http.Request) {
+	var req jobs.ExportRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if s.Runner.Busy() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a backup or restore is already running"})
+		return
+	}
+	go func() {
+		if _, err := s.Runner.Export(context.Background(), req); err != nil {
+			s.Log.Error("export failed", "err", err)
+		}
+	}()
+	writeJSON(w, http.StatusAccepted, map[string]string{"started": jobs.ExportID})
+}
+
+var downloadName = regexp.MustCompile(`^[A-Za-z0-9._-]+\.(zip|ova)$`)
+
+// download streams a restored .zip or exported .ova to the app.
+func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !downloadName.MatchString(name) {
+		http.Error(w, "bad name", http.StatusBadRequest)
+		return
+	}
+	p := filepath.Join(s.Runner.RestoreDir(), name)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	http.ServeFile(w, r, p)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

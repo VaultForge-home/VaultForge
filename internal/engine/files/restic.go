@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -208,11 +209,54 @@ func (r *Restic) Check(ctx context.Context, subsetPercent int) error {
 
 // Restore writes a snapshot (or parts of it) into target.
 // Restoring into a side-by-side folder is the safe default.
-func (r *Restic) Restore(ctx context.Context, snapshotID, target string, include []string) error {
-	args := []string{"restore", snapshotID, "--target", target}
+func (r *Restic) Restore(ctx context.Context, snapshotID, target string, include, exclude []string) error {
+	args := []string{"restore", snapshotID, "--target", target, "--json"}
 	for _, i := range include {
 		args = append(args, "--include", i)
 	}
-	_, err := r.run(ctx, args...)
+	for _, e := range exclude {
+		args = append(args, "--exclude", e)
+	}
+	_, err := r.stream(ctx, args...)
 	return err
+}
+
+// Node is one entry of a directory listing.
+type Node struct {
+	Name  string    `json:"name"`
+	Type  string    `json:"type"` // file, dir, symlink
+	Path  string    `json:"path"`
+	Size  int64     `json:"size"`
+	MTime time.Time `json:"mtime"`
+}
+
+// List returns the direct children of dir in a snapshot.
+func (r *Restic) List(ctx context.Context, snapshotID, dir string) ([]Node, error) {
+	if dir == "" {
+		dir = "/"
+	}
+	out, err := r.run(ctx, "ls", "--json", snapshotID, dir)
+	if err != nil {
+		return nil, err
+	}
+	return parseLs(out, dir), nil
+}
+
+func parseLs(out []byte, dir string) []Node {
+	dir = strings.TrimSuffix(dir, "/")
+	var nodes []Node
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		var n struct {
+			Node
+			StructType string `json:"struct_type"`
+		}
+		if json.Unmarshal(line, &n) != nil || n.StructType != "node" {
+			continue
+		}
+		parent := n.Path[:strings.LastIndex(n.Path, "/")]
+		if parent == dir {
+			nodes = append(nodes, n.Node)
+		}
+	}
+	return nodes
 }
