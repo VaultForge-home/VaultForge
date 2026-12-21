@@ -69,6 +69,22 @@ func (s *S3Bucket) Put(ctx context.Context, key string, r io.Reader, size int64)
 	return err
 }
 
+// PutOverwrite replaces a small object (the key bundle). Unlike Put it is
+// meant for objects that change, so it ignores NoDelete semantics.
+func (s *S3Bucket) PutOverwrite(ctx context.Context, key string, r io.Reader, size int64) error {
+	return s.Put(ctx, key, r, size)
+}
+
+// Get downloads a small object into memory (at most 16 MiB).
+func (s *S3Bucket) Get(ctx context.Context, key string) ([]byte, error) {
+	obj, err := s.c.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer obj.Close()
+	return io.ReadAll(io.LimitReader(obj, 16<<20))
+}
+
 // Delete removes one object. With bucket lock on, this fails until the
 // retention period ends, which is exactly the ransomware protection we want.
 func (s *S3Bucket) Delete(ctx context.Context, key string) error {

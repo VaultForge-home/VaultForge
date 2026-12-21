@@ -21,6 +21,9 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      - name: Desktop logic tests
+        working-directory: desktop
+        run: go test ./internal/...
 
   build-agents:
     needs: agent

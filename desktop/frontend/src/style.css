@@ -46,3 +46,25 @@ input[type=checkbox], input[type=radio] { min-height: 0; width: 18px; height: 18
 .notice { padding: 12px; border-radius: 10px; border: 1px solid var(--line2); color: var(--muted); }
 .notice.warn { background: var(--warn-bg); border-color: #6B4E12; color: #FDE68A; }
 .block { border: 1px dashed #F59E0B; background: #1A160D; }
+.grow { flex: 1; }
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.kv { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.bar { height: 6px; border-radius: 3px; background: var(--line); }
+.bar > div { height: 6px; border-radius: 3px; background: var(--accent); }
+.grid.cards { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.grid.two { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.split { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.split > .card { flex: 1 1 380px; min-width: 0; }
+.notice.good { background: #0B2A27; border-color: #134E48; color: #CCFBF1; }
+.notice { display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.5; }
+.keybox { padding: 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line2); word-break: break-all; user-select: all; font-size: 12px; color: var(--text); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.step { display: flex; gap: 12px; align-items: center; font-size: 14px; color: var(--muted); }
+.step .dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--raise); }
+.step.done { color: var(--text); }
+.step.done .dot { background: var(--accent); color: var(--accent-text); }
+.step.now { color: var(--text); }
+.step.now .dot { background: #0B2A27; color: #99F6E4; outline: 2px solid var(--accent); }
+.choice { flex-direction: row; align-items: flex-start; cursor: pointer; }
+textarea { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); color: var(--text); font-size: 12px; width: 100%; box-sizing: border-box; }
+details summary { cursor: pointer; min-height: 32px; }
