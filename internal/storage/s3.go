@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -89,4 +90,38 @@ func (s *S3Bucket) Get(ctx context.Context, key string) ([]byte, error) {
 // retention period ends, which is exactly the ransomware protection we want.
 func (s *S3Bucket) Delete(ctx context.Context, key string) error {
 	return s.c.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
+}
+
+// PutStream uploads data of unknown length (a compressed disk image) in
+// 64 MiB multipart parts.
+func (s *S3Bucket) PutStream(ctx context.Context, key string, r io.Reader) (int64, error) {
+	info, err := s.c.PutObject(ctx, s.bucket, key, r, -1, minio.PutObjectOptions{
+		ContentType: "application/zstd",
+		PartSize:    64 << 20,
+	})
+	return info.Size, err
+}
+
+// Open streams an object.
+func (s *S3Bucket) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	return s.c.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+}
+
+// ObjectInfo describes one object.
+type ObjectInfo struct {
+	Key      string
+	Size     int64
+	Modified time.Time
+}
+
+// ListInfo lists objects under prefix with sizes and times.
+func (s *S3Bucket) ListInfo(ctx context.Context, prefix string) ([]ObjectInfo, error) {
+	var out []ObjectInfo
+	for obj := range s.c.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		if obj.Err != nil {
+			return nil, obj.Err
+		}
+		out = append(out, ObjectInfo{Key: obj.Key, Size: obj.Size, Modified: obj.LastModified})
+	}
+	return out, nil
 }

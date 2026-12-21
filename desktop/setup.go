@@ -225,8 +225,11 @@ func (a *App) prepare(name, plan, mode string) (*provision.Plan, *provision.NetB
 	if err != nil {
 		return nil, nil, err
 	}
-	cfg, err := provision.BuildConfig(name, provision.BackupPlan(plan), ts)
-	if err != nil {
+	// A rebuild reuses the lost server's config when the app has it.
+	var cfg []byte
+	if stored, _ := v.Get("config:" + name); mode == "rebuild" && stored != "" {
+		cfg = []byte(stored)
+	} else if cfg, err = provision.BuildConfig(name, provision.BackupPlan(plan), ts); err != nil {
 		return nil, nil, err
 	}
 

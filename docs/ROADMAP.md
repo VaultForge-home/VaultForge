@@ -39,3 +39,16 @@
 - [ ] Changed-block tracking between images
 - [ ] Recovery ISO (Linux) and WinPE USB for bare-metal restore
 - [ ] Code signing for the Windows binaries
+
+## One-click (December 2026) ✅
+- [x] `vaultforge-agent check`, live progress in the app
+- [x] Add server: SSH or one-line install, NetBird setup keys via API, the app's own CA, DPAPI vault, key bundle in S3
+- [x] One-click restore: files (side, in place, zip), whole server, new VM (Proxmox push, VMware .ova), from local or S3
+- [x] Disaster recovery: rebuild a lost server on a new VPS from S3
+- [x] Weekly disk images streamed to S3; lost local repos re-seeded from S3
+
+## Next
+- [ ] VSS block images and the agent installer for Windows servers
+- [ ] Alerts (MailForge email, ntfy, Discord)
+- [ ] Clean up locked S3 objects after their retention ends
+- [ ] Test restore on a schedule

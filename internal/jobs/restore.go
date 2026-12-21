@@ -204,6 +204,10 @@ func (r *Runner) restore(ctx context.Context, req RestoreRequest, run *Run) (Res
 	if err := rs.Restore(ctx, snap, target, include, exclude); err != nil {
 		return res, err
 	}
+	if req.Kind == "server" && runtime.GOOS == "linux" {
+		// restored unit files must be picked up before services restart
+		_ = exec.CommandContext(ctx, "systemctl", "daemon-reload").Run()
+	}
 	if req.Mode == "download" {
 		r.setProgress(RestoreID, "Packing a zip", 0, 0)
 		name := filepath.Base(target) + ".zip"
