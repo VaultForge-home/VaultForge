@@ -1,0 +1,33 @@
+# Restore tools
+restic
+qemu-utils
+zstd
+parted
+gdisk
+fdisk
+cloud-guest-utils
+e2fsprogs
+xfsprogs
+btrfs-progs
+lvm2
+dosfstools
+util-linux
+efibootmgr
+# Network (systemd-networkd + resolved, DHCP on every wired interface)
+systemd-resolved
+iproute2
+ca-certificates
+curl
+gnupg
+openssh-client
+# Drivers and firmware for physical machines (VirtIO, VMware and Hyper-V drivers are in the kernel)
+firmware-linux-free
+firmware-linux-nonfree
+firmware-misc-nonfree
+firmware-realtek
+firmware-bnx2
+firmware-bnx2x
+# Handy on the shell (Ctrl+Alt+F2)
+nano
+less
+pciutils

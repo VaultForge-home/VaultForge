@@ -80,18 +80,30 @@ func Stream(ctx context.Context, device string, w io.Writer, opt Options) (*Resu
 // Expand decompresses a streamed image into a sparse raw file, so a 156 GB
 // disk with 38 GB used takes about 38 GB on disk.
 func Expand(ctx context.Context, r io.Reader, dst string) (int64, error) {
-	zr, err := zstd.NewReader(r)
-	if err != nil {
-		return 0, err
-	}
-	defer zr.Close()
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
+	n, err := ExpandTo(ctx, r, f, nil)
+	if err != nil {
+		return n, err
+	}
+	return n, f.Truncate(n)
+}
+
+// ExpandTo decompresses a streamed image onto an open file or disk device,
+// skipping all-zero chunks (holes in a file; left as-is on a disk, which
+// the recovery console discards first).
+func ExpandTo(ctx context.Context, r io.Reader, f *os.File, onProgress func(done int64)) (int64, error) {
+	zr, err := zstd.NewReader(r)
+	if err != nil {
+		return 0, err
+	}
+	defer zr.Close()
 	buf := make([]byte, ChunkSize)
 	var off int64
+	last := time.Time{}
 	for {
 		if err := ctx.Err(); err != nil {
 			return off, err
@@ -104,6 +116,10 @@ func Expand(ctx context.Context, r io.Reader, dst string) (int64, error) {
 				}
 			}
 			off += int64(n)
+			if onProgress != nil && time.Since(last) > time.Second {
+				onProgress(off)
+				last = time.Now()
+			}
 		}
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			break
@@ -112,5 +128,8 @@ func Expand(ctx context.Context, r io.Reader, dst string) (int64, error) {
 			return off, err
 		}
 	}
-	return off, f.Truncate(off)
+	if onProgress != nil {
+		onProgress(off)
+	}
+	return off, nil
 }

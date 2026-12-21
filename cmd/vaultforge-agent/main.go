@@ -30,6 +30,7 @@ import (
 	"github.com/VaultForge-home/vaultforge/internal/check"
 	"github.com/VaultForge-home/vaultforge/internal/config"
 	"github.com/VaultForge-home/vaultforge/internal/jobs"
+	"github.com/VaultForge-home/vaultforge/internal/recovery"
 	"github.com/VaultForge-home/vaultforge/internal/scheduler"
 	"github.com/VaultForge-home/vaultforge/internal/update"
 )
@@ -240,6 +241,17 @@ func main() {
 		}
 		fmt.Println("Rolled back. Restarting the service…")
 		_ = service.Control(svc, "restart")
+	case "recovery":
+		// Run by the recovery ISO on tty1.
+		con := &recovery.Console{Out: os.Stdout, In: os.Stdin, Version: api.Version, Restic: "/usr/bin/restic"}
+		if err := con.Run(context.Background()); err != nil {
+			fmt.Println("\nRecovery console stopped:", err)
+			fmt.Println("Press Ctrl+Alt+F2 for a shell (user root, no password on the live system).")
+			select {}
+		}
+	case "emit-empty-slot":
+		// Used by iso/build.sh to bake the empty recovery slot into the ISO.
+		os.Stdout.Write(recovery.EmptySlot())
 	case "version":
 		fmt.Println(api.Version)
 	default:
