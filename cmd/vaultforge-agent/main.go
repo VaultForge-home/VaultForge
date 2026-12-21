@@ -76,7 +76,7 @@ func (p *program) Start(service.Service) error {
 	upd := newUpdater(cfg, p.cfgPath, runner, p.log)
 	go upd.Run(ctx)
 
-	a := &api.Server{Runner: runner, Log: p.log, NextRuns: sched.Next, Updater: upd}
+	a := &api.Server{Runner: runner, Log: p.log, NextRuns: sched.Next, Updater: upd, ConfigPath: p.cfgPath}
 	p.srv = &http.Server{Addr: cfg.API.Listen, Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}
 
 	go func() {
