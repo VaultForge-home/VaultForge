@@ -144,6 +144,12 @@ func TestNetBirdSetupKey(t *testing.T) {
 	if created["type"] != "one-off" || created["usage_limit"].(float64) != 1 || created["expires_in"].(float64) != 3600 {
 		t.Fatalf("setup key request %+v", created)
 	}
+	if _, err := nb.RecoveryKey(context.Background(), "servers", 365); err != nil {
+		t.Fatal(err)
+	}
+	if created["type"] != "reusable" || created["ephemeral"] != true || created["expires_in"].(float64) != 365*86400 {
+		t.Fatalf("recovery key request %+v", created)
+	}
 	p, err := nb.FindPeer(context.Background(), "MAIL-VPS")
 	if err != nil || p == nil || p.IP != "100.71.1.2" {
 		t.Fatalf("find peer: %v %+v", err, p)

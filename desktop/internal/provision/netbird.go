@@ -113,6 +113,34 @@ func (n *NetBird) SetupKey(ctx context.Context, server, group string) (string, e
 	return out.Key, nil
 }
 
+// RecoveryKey creates a reusable, ephemeral setup key for recovery
+// consoles. Ephemeral peers are removed by NetBird once they go offline,
+// so old recovery sessions never pile up.
+func (n *NetBird) RecoveryKey(ctx context.Context, group string, validDays int) (string, error) {
+	id, err := n.GroupID(ctx, group)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Key string `json:"key"`
+	}
+	err = n.do(ctx, http.MethodPost, "/setup-keys", map[string]any{
+		"name":        "VaultForge recovery ISO " + time.Now().Format("2006-01-02"),
+		"type":        "reusable",
+		"expires_in":  validDays * 86400,
+		"auto_groups": []string{id},
+		"usage_limit": 0,
+		"ephemeral":   true,
+	}, &out)
+	if err != nil {
+		return "", err
+	}
+	if out.Key == "" {
+		return "", fmt.Errorf("NetBird returned no key")
+	}
+	return out.Key, nil
+}
+
 // Peers lists all peers.
 func (n *NetBird) Peers(ctx context.Context) ([]Peer, error) {
 	var ps []Peer
