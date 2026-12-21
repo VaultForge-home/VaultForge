@@ -34,6 +34,8 @@ type MirrorOptions struct {
 	// BytesPerSecond limits upload speed; 0 = unlimited.
 	BytesPerSecond int64
 	OnFile         func(key string, size int64)
+	// OnProgress reports bytes uploaded so far out of the bytes to upload.
+	OnProgress func(done, total int64)
 }
 
 // MirrorResult summarises a run.
@@ -80,12 +82,24 @@ func Mirror(ctx context.Context, localDir string, b Bucket, opt MirrorOptions) (
 	sort.Strings(keys)
 
 	res := &MirrorResult{}
+	var todo []string
+	var total, done int64
 	for _, key := range keys {
-		size := local[key]
-		if rs, ok := remote[key]; ok && rs == size {
+		if rs, ok := remote[key]; ok && rs == local[key] {
 			res.Skipped++
 			continue
 		}
+		todo = append(todo, key)
+		total += local[key]
+	}
+	report := func() {
+		if opt.OnProgress != nil {
+			opt.OnProgress(done, total)
+		}
+	}
+	report()
+	for _, key := range todo {
+		size := local[key]
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
@@ -104,6 +118,8 @@ func Mirror(ctx context.Context, localDir string, b Bucket, opt MirrorOptions) (
 		}
 		res.Uploaded++
 		res.UploadedBytes += size
+		done += size
+		report()
 		if opt.OnFile != nil {
 			opt.OnFile(key, size)
 		}

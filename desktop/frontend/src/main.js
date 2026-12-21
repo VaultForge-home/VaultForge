@@ -37,6 +37,7 @@ async function runJob(srv, job, btn) {
   try {
     if (go) await go.RunJob(srv.url, job);
     btn.textContent = 'Started';
+    setTimeout(async () => { await loadServers(); render(); }, 1500);
   } catch (e) {
     btn.textContent = 'Failed';
     alertBox(`Could not start ${job} on ${srv.name}: ${e}`);
@@ -58,10 +59,13 @@ const views = {
     const okRuns = lastRuns.filter((x) => x.j.last.status === 'succeeded').length;
     const rows = servers.map((s) => {
       const files = s.status?.jobs?.find((j) => j.kind === 'files');
+      const run = s.status?.jobs?.find((j) => j.running);
+      const prog = run ? `<div style="margin-top:6px;font-size:12px" class="ok">${esc(run.progress?.phase ?? 'Running')} · ${Math.round(run.progress?.percent ?? 0)}%</div>
+        <div style="height:6px;border-radius:3px;background:var(--line);margin-top:4px"><div style="height:6px;border-radius:3px;background:var(--accent);width:${Math.min(100, Math.round(run.progress?.percent ?? 0))}%"></div></div>` : '';
       return `<tr>
         <td><div>${esc(s.name)}</div><div class="muted mono" style="font-size:12px">${esc(s.status?.os ?? s.url)}</div></td>
         <td>${s.online ? '<span class="ok"><span class="dot"></span>Online</span>' : `<span class="bad"><span class="dot off"></span>Offline</span><div class="muted" style="font-size:12px">${esc(s.error)}</div>`}</td>
-        <td>${esc(files?.last?.message ?? '—')}</td>
+        <td>${esc(files?.last?.message ?? '—')}${prog}</td>
         <td><div class="row">${(files?.last?.copies ?? []).map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div></td>
       </tr>`;
     }).join('');
@@ -195,4 +199,12 @@ async function render() {
 window.addEventListener('hashchange', render);
 await loadServers();
 render();
-setInterval(async () => { await loadServers(); if ((location.hash || '#dashboard') === '#dashboard') render(); }, 30000);
+// Refresh every 3 s while something runs, otherwise every 30 s.
+async function poll() {
+  await loadServers();
+  const view = location.hash || '#dashboard';
+  if (view === '#dashboard' || view === '#jobs') render();
+  const busy = servers.some((s) => s.status?.jobs?.some((j) => j.running));
+  setTimeout(poll, busy ? 3000 : 30000);
+}
+setTimeout(poll, 3000);

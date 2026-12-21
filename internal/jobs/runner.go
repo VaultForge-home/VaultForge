@@ -46,6 +46,15 @@ type Run struct {
 	Copies   []string  `json:"copies"` // "local", then each target that succeeded
 }
 
+// Progress is the live state of a running job, shown in the desktop app.
+type Progress struct {
+	Phase      string    `json:"phase"` // "Backing up files", "Uploading to rustfs", …
+	Percent    float64   `json:"percent"`
+	BytesDone  int64     `json:"bytes_done"`
+	BytesTotal int64     `json:"bytes_total"`
+	Started    time.Time `json:"started"`
+}
+
 // ErrBusy means the job is already running.
 var ErrBusy = errors.New("job is already running")
 
@@ -56,14 +65,15 @@ type Runner struct {
 	// QemuImg is the path to qemu-img; empty means look it up on PATH.
 	QemuImg string
 
-	mu      sync.Mutex
-	running map[string]bool
-	history []Run
+	mu       sync.Mutex
+	running  map[string]bool
+	progress map[string]*Progress
+	history  []Run
 }
 
 // NewRunner loads previous history from DataDir if present.
 func NewRunner(cfg *config.Config, log *slog.Logger) *Runner {
-	r := &Runner{Cfg: cfg, Log: log, running: map[string]bool{}}
+	r := &Runner{Cfg: cfg, Log: log, running: map[string]bool{}, progress: map[string]*Progress{}}
 	if b, err := os.ReadFile(r.historyPath()); err == nil {
 		_ = json.Unmarshal(b, &r.history)
 	}
@@ -100,6 +110,32 @@ func (r *Runner) Busy() bool {
 	return len(r.running) > 0
 }
 
+// Progress returns a copy of a running job's progress, or nil.
+func (r *Runner) Progress(id string) *Progress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok := r.progress[id]; ok {
+		c := *p
+		return &c
+	}
+	return nil
+}
+
+func (r *Runner) setProgress(id, phase string, done, total int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.progress[id]
+	if !ok {
+		return
+	}
+	p.Phase, p.BytesDone, p.BytesTotal = phase, done, total
+	if total > 0 {
+		p.Percent = float64(done) / float64(total) * 100
+	} else {
+		p.Percent = 0
+	}
+}
+
 // IsRunning reports whether a job is in progress.
 func (r *Runner) IsRunning(id string) bool {
 	r.mu.Lock()
@@ -128,8 +164,9 @@ func (r *Runner) RunJob(ctx context.Context, id string) (Run, error) {
 		return Run{}, ErrBusy
 	}
 	r.running[id] = true
+	r.progress[id] = &Progress{Phase: "Starting", Started: time.Now()}
 	r.mu.Unlock()
-	defer func() { r.mu.Lock(); delete(r.running, id); r.mu.Unlock() }()
+	defer func() { r.mu.Lock(); delete(r.running, id); delete(r.progress, id); r.mu.Unlock() }()
 
 	ctx, cancel := context.WithTimeout(ctx, config.Timeout)
 	defer cancel()
@@ -186,6 +223,9 @@ func (r *Runner) runFiles(ctx context.Context, j *config.Job, run *Run) (string,
 	if err := rs.Init(ctx); err != nil {
 		return "", err
 	}
+	rs.OnStatus = func(st files.Status) {
+		r.setProgress(j.ID, "Backing up files", st.BytesDone, st.TotalBytes)
+	}
 	res, err := rs.Backup(ctx, j.Paths, j.Excludes, []string{"job:" + j.ID})
 	if err != nil {
 		return "", err
@@ -221,7 +261,7 @@ func (r *Runner) runImage(ctx context.Context, j *config.Job, run *Run) (string,
 	res, err := block.Image(ctx, j.Device, raw, block.Options{
 		Mode: block.Mode(j.ImageMode),
 		OnProgress: func(p block.Progress) {
-			r.Log.Debug("imaging", "job", j.ID, "read", p.BytesRead, "total", p.Total)
+			r.setProgress(j.ID, "Imaging "+j.Device, p.BytesRead, p.Total)
 		},
 	})
 	if err != nil {
@@ -233,6 +273,7 @@ func (r *Runner) runImage(ctx context.Context, j *config.Job, run *Run) (string,
 	if format == vmexport.Raw {
 		err = os.Rename(raw, final)
 	} else {
+		r.setProgress(j.ID, "Converting to "+string(format), 0, 0)
 		err = vmexport.Convert(ctx, r.QemuImg, raw, final, format)
 	}
 	if err != nil {
@@ -257,6 +298,9 @@ func (r *Runner) replicate(ctx context.Context, j *config.Job, localDir string, 
 				Prefix:         strings.Trim(t.Prefix+"/"+filepath.ToSlash(rel), "/"),
 				NoDelete:       t.NoDelete,
 				BytesPerSecond: int64(t.BandwidthLimitMbps) * 1_000_000 / 8,
+				OnProgress: func(done, total int64) {
+					r.setProgress(j.ID, "Uploading to "+name, done, total)
+				},
 			})
 		}
 		if err != nil {

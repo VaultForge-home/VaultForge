@@ -5,6 +5,7 @@
 //	vaultforge-agent install   # register the service (run as root/Administrator)
 //	vaultforge-agent start
 //	vaultforge-agent run       # run in the foreground (debugging)
+//	vaultforge-agent check     # test the config without changing anything
 //	vaultforge-agent backup <job-id>
 //	vaultforge-agent update    # install the newest release now
 //	vaultforge-agent rollback  # go back to the previous version
@@ -26,6 +27,7 @@ import (
 	"github.com/kardianos/service"
 
 	"github.com/VaultForge-home/vaultforge/internal/api"
+	"github.com/VaultForge-home/vaultforge/internal/check"
 	"github.com/VaultForge-home/vaultforge/internal/config"
 	"github.com/VaultForge-home/vaultforge/internal/jobs"
 	"github.com/VaultForge-home/vaultforge/internal/scheduler"
@@ -148,17 +150,17 @@ func exePath() string {
 func main() {
 	cfgPath := flag.String("config", defaultConfigPath(), "path to vaultforge.yaml")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: vaultforge-agent [-config file] install|uninstall|start|stop|restart|run|backup <job>|update|rollback|selftest|version\n")
+		fmt.Fprintf(os.Stderr, "usage: vaultforge-agent [-config file] install|uninstall|start|stop|restart|run|check|backup <job>|update|rollback|selftest|version\n")
 	}
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	prg := &program{cfgPath: *cfgPath, log: log}
 	svc, err := service.New(prg, &service.Config{
-		Name:        "vaultforge-agent",
-		DisplayName: "VaultForge Backup Agent",
-		Description: "Backs up this machine to local storage and S3-compatible targets.",
-		Arguments:   []string{"-config", *cfgPath},
+		Name:         "vaultforge-agent",
+		DisplayName:  "VaultForge Backup Agent",
+		Description:  "Backs up this machine to local storage and S3-compatible targets.",
+		Arguments:    []string{"-config", *cfgPath},
 		Dependencies: dependencies(),
 		Option: service.KeyValue{
 			"Restart":                "always", // systemd: come back after a self-update
@@ -197,6 +199,22 @@ func main() {
 			fail("backup failed", err)
 		}
 		fmt.Printf("%s: %s (copies: %v)\n", run.Status, run.Message, run.Copies)
+	case "check":
+		rs := check.Run(context.Background(), *cfgPath, check.Options{})
+		for _, r := range rs {
+			mark := "✓"
+			if !r.OK {
+				mark = "✗"
+			} else if r.Warn {
+				mark = "!"
+			}
+			fmt.Printf(" %s %-22s %s\n", mark, r.Name, r.Detail)
+		}
+		if n := check.Failed(rs); n > 0 {
+			fmt.Printf("\n%d problem(s). Fix them before restarting the service.\n", n)
+			os.Exit(1)
+		}
+		fmt.Println("\nAll good. Safe to run: systemctl restart vaultforge-agent")
 	case "selftest":
 		if err := selftest(*cfgPath); err != nil {
 			fail("selftest", err)

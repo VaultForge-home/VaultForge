@@ -88,3 +88,13 @@ make agents   # cross-compile Linux amd64/arm64 + Windows
 - **Lose the restic password and the backups are gone.** Keep it somewhere other than the server.
 - The agent API requires mutual TLS. Bind it to a NetBird or LAN address, never a public interface.
 - Give agents S3 keys that **cannot delete**, and turn on bucket lock (R2) or object lock (MinIO) for ransomware protection.
+
+## Checking a config
+
+Before restarting the service after editing `vaultforge.yaml`, run:
+
+```bash
+sudo vaultforge-agent check
+```
+
+It checks the YAML, restic, the encryption key file, the folders, the certificates, every job's schedule and every S3 target, without changing anything.

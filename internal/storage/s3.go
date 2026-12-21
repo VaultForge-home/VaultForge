@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/minio/minio-go/v7"
@@ -34,10 +35,16 @@ func NewS3(t config.S3Target) (*S3Bucket, error) {
 	return &S3Bucket{c: c, bucket: t.Bucket}, nil
 }
 
-// Test checks the credentials and that the bucket exists.
-func (s *S3Bucket) Test(ctx context.Context) error {
-	_, err := s.c.BucketExists(ctx, s.bucket)
-	return err
+// TestBucket checks the credentials and that the bucket exists.
+func (s *S3Bucket) TestBucket(ctx context.Context) error {
+	ok, err := s.c.BucketExists(ctx, s.bucket)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("bucket %q does not exist", s.bucket)
+	}
+	return nil
 }
 
 // List returns key -> size for everything under prefix.
