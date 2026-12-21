@@ -48,13 +48,14 @@ type Status struct {
 
 // JobStatus is one job in the status response.
 type JobStatus struct {
-	ID       string     `json:"id"`
-	Kind     string     `json:"kind"`
-	Schedule string     `json:"schedule"`
-	Targets  []string   `json:"targets"`
-	Running  bool       `json:"running"`
-	Next     *time.Time `json:"next,omitempty"`
-	Last     *jobs.Run  `json:"last,omitempty"`
+	ID       string         `json:"id"`
+	Kind     string         `json:"kind"`
+	Schedule string         `json:"schedule"`
+	Targets  []string       `json:"targets"`
+	Running  bool           `json:"running"`
+	Progress *jobs.Progress `json:"progress,omitempty"`
+	Next     *time.Time     `json:"next,omitempty"`
+	Last     *jobs.Run      `json:"last,omitempty"`
 }
 
 // Handler builds the HTTP routes.
@@ -84,7 +85,7 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	}
 	st := Status{Server: cfg.ServerName, Version: Version, OS: runtime.GOOS + "/" + runtime.GOARCH, Uptime: time.Since(s.started).Round(time.Second).String()}
 	for _, j := range cfg.Jobs {
-		js := JobStatus{ID: j.ID, Kind: string(j.Kind), Schedule: j.Schedule, Targets: j.Targets, Running: s.Runner.IsRunning(j.ID)}
+		js := JobStatus{ID: j.ID, Kind: string(j.Kind), Schedule: j.Schedule, Targets: j.Targets, Running: s.Runner.IsRunning(j.ID), Progress: s.Runner.Progress(j.ID)}
 		if t, ok := next[j.ID]; ok {
 			js.Next = &t
 		}

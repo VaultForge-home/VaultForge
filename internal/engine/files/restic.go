@@ -7,6 +7,7 @@
 package files
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -22,8 +23,24 @@ import (
 // Restic runs restic commands against one repository.
 type Restic struct {
 	Binary       string
-	Repo         string // local path of the repository
+	Repo         string // local path, or s3:http://host:9000/bucket/prefix
 	PasswordFile string
+	// Env adds environment variables (S3 credentials for remote repos).
+	Env []string
+	// OnStatus receives live progress during Backup and Restore.
+	OnStatus func(Status)
+}
+
+// Status is one of restic's progress messages.
+type Status struct {
+	Percent    float64 `json:"percent_done"`
+	BytesDone  int64   `json:"bytes_done"`
+	TotalBytes int64   `json:"total_bytes"`
+	FilesDone  int64   `json:"files_done"`
+	TotalFiles int64   `json:"total_files"`
+	// restore reports these instead of bytes_done/total_bytes
+	BytesRestored int64 `json:"bytes_restored"`
+	FilesRestored int64 `json:"files_restored"`
 }
 
 // Snapshot is one restore point as restic reports it.
@@ -48,7 +65,7 @@ type BackupResult struct {
 
 func (r *Restic) cmd(ctx context.Context, args ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, r.Binary, append([]string{"--repo", r.Repo}, args...)...)
-	c.Env = append(os.Environ(), "RESTIC_PASSWORD_FILE="+r.PasswordFile)
+	c.Env = append(append(os.Environ(), "RESTIC_PASSWORD_FILE="+r.PasswordFile), r.Env...)
 	return c
 }
 
@@ -94,11 +111,56 @@ func (r *Restic) Backup(ctx context.Context, paths, excludes, tags []string) (*B
 	for _, t := range tags {
 		args = append(args, "--tag", t)
 	}
-	out, err := r.run(ctx, append(args, paths...)...)
+	out, err := r.stream(ctx, append(args, paths...)...)
 	if err != nil {
 		return nil, err
 	}
 	return parseSummary(out)
+}
+
+// stream runs a --json restic command, forwarding status lines to OnStatus
+// as they arrive and returning every other line (summary, errors).
+func (r *Restic) stream(ctx context.Context, args ...string) ([]byte, error) {
+	c := r.cmd(ctx, args...)
+	var errb bytes.Buffer
+	c.Stderr = &errb
+	pipe, err := c.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Start(); err != nil {
+		return nil, err
+	}
+	var keep bytes.Buffer
+	sc := bufio.NewScanner(pipe)
+	sc.Buffer(make([]byte, 64*1024), 4<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		var probe struct {
+			MessageType string `json:"message_type"`
+		}
+		if json.Unmarshal(line, &probe) == nil && probe.MessageType == "status" {
+			if r.OnStatus != nil {
+				var st Status
+				if json.Unmarshal(line, &st) == nil {
+					r.OnStatus(st)
+				}
+			}
+			continue
+		}
+		keep.Write(line)
+		keep.WriteByte('\n')
+	}
+	if err := c.Wait(); err != nil {
+		return nil, fmt.Errorf("restic %s: %w: %s", args[0], err, bytes.TrimSpace(errb.Bytes()))
+	}
+	return keep.Bytes(), nil
+}
+
+// Version returns restic's version line (used by the config check).
+func (r *Restic) Version(ctx context.Context) (string, error) {
+	out, err := exec.CommandContext(ctx, r.Binary, "version").Output()
+	return string(bytes.TrimSpace(out)), err
 }
 
 // parseSummary finds restic's final "summary" JSON line.
