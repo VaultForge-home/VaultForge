@@ -35,8 +35,11 @@ mkdir -p config/includes.binary/vaultforge
 
 # Boot straight into recovery after 3 seconds (default menus wait for a key).
 cp -r /usr/share/live/build/bootloaders config/bootloaders
-sed -i 's/^timeout .*/timeout 30/' config/bootloaders/syslinux_common/*.cfg 2>/dev/null || true
-grep -rl 'set timeout' config/bootloaders/grub-pc 2>/dev/null | xargs -r sed -i 's/set timeout=.*/set timeout=3/'
+ls config/bootloaders
+{ grep -rlE 'set timeout|^[[:space:]]*timeout ' config/bootloaders || true; } | while read -r f; do
+  sed -i -E 's/set timeout=[0-9]+/set timeout=3/; s/^([[:space:]]*)timeout [0-9]+/\1timeout 30/' "$f"
+  echo "boot menu timeout set in $f"
+done
 
 lb build
 iso=$(ls -1 *.iso | head -n1)
