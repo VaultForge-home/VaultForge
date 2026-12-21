@@ -3,6 +3,7 @@ import { go, esc, toast, field, busyButton } from '../core.js';
 export async function render() {
   const s = go ? await go.Setup() : { netbird_url: 'https://vpn.hardynetworks.net', netbird_group: 'servers', has_token: true, has_passphrase: false, targets: [{ name: 'rustfs', endpoint: '100.71.103.57:9000', bucket: 'vaultforge', region: 'us-east-1', access_key: 'vaultforge-game', no_delete: true }], missing: ['a master passphrase'] };
   const px = go ? await go.GetProxmox() : {};
+  const iso = go ? await go.RecoveryISOInfo() : { servers: ['mail-vps'], missing_keys: ['game-vps'], targets: ['rustfs'], release: 'v0.2.0' };
   const targets = (s.targets ?? []).map((t) => `<tr><td>${esc(t.name)}</td><td class="mono">${esc(t.endpoint)}/${esc(t.bucket)}</td><td>${t.no_delete ? 'locked bucket' : ''}</td></tr>`).join('');
   return `<div class="head"><div><h1>Settings</h1><p class="sub">Everything secret here is encrypted for your Windows user (DPAPI) and never written to settings.json.</p></div></div>
   ${s.missing?.length ? `<div class="notice warn">Needed before adding servers: ${esc(s.missing.join(', '))}.</div>` : '<div class="notice good">Setup is complete. You can add servers with one click.</div>'}
@@ -58,6 +59,33 @@ export async function render() {
     <div class="row"><button id="mp-save">Save and upload key bundle</button></div>
   </section>
 
+  <section class="card"><h2>Recovery ISO</h2>
+    <p class="muted" style="margin:0">One file that boots any VM, VPS or USB stick into VaultForge recovery: BIOS, UEFI and Secure Boot. Everything inside is encrypted with your master passphrase, which you type on the console when it boots. Make a fresh one after adding servers.</p>
+    ${iso.missing_keys?.length ? `<div class="notice warn">The app has no encryption key for ${esc(iso.missing_keys.join(', '))}, so the ISO can't restore ${iso.missing_keys.length === 1 ? 'it' : 'them'}. Add the key below.</div>` : ''}
+    <div class="kv"><span class="muted">Servers it can restore</span><span>${esc((iso.servers || []).join(', ') || 'none yet')}</span></div>
+    <div class="kv"><span class="muted">Backups from</span><span>${esc((iso.targets || []).join(', ') || 'no target')}</span></div>
+    <div class="kv"><span class="muted">Base system</span><span>${iso.release ? 'Debian live ' + esc(iso.release) + ' · about 600 MB · signature checked' : 'needs a published release'}</span></div>
+    <div class="kv"><span class="muted">NetBird</span><span>reusable ephemeral key · group "recovery" · valid 1 year</span></div>
+    ${field('Master passphrase (to confirm)', 'id="iso-pass" type="password" autocomplete="off"')}
+    <div class="row"><button class="primary" id="iso-go">Create recovery ISO</button></div>
+    <div id="iso-prog"></div>
+    <details><summary>Booting it</summary><div class="muted" style="font-size:13px;line-height:1.6;margin-top:8px">
+      <b>Proxmox / KVM:</b> upload to ISO storage; new VM with a disk at least as big as the server's; boot from the CD.<br>
+      <b>VMware / Hyper-V:</b> attach as a CD/DVD. Secure Boot can stay on (Hyper-V Gen 2: Microsoft UEFI CA template).<br>
+      <b>VPS provider:</b> use its custom ISO / mount ISO option, then reboot into it.<br>
+      <b>Physical machine:</b> write to USB with Rufus (DD mode) or balenaEtcher.<br>
+      Match the firmware (BIOS or UEFI) of the original server; the restore tells you which.</div></details>
+  </section>
+
+  <section class="card"><h2>Encryption key for a server set up by hand</h2>
+    <p class="muted" style="margin:0">Servers added with the Add server page are already covered. For one you installed by hand (like game-vps), paste its key from your password manager so the key bundle and recovery ISO can restore it.</p>
+    <div class="grid two">
+      ${field('Server name', `id="k-name" value="${esc(iso.missing_keys?.[0] || '')}"`)}
+      ${field('Encryption key', 'id="k-key" type="password" autocomplete="off"')}
+    </div>
+    <div class="row"><button id="k-save">Save key</button></div>
+  </section>
+
   <section class="card"><h2>New PC? Recover from a bucket</h2>
     <p class="muted" style="margin:0">Add the storage target above first, then enter the master passphrase.</p>
     <div class="grid two">
@@ -83,6 +111,14 @@ export function mount(el, rerender) {
     if (go) await go.SaveProxmox({ base_url: v('px-url'), token_id: v('px-tid'), node: v('px-node'), import_storage: v('px-imp'), disk_storage: v('px-disk'), bridge: v('px-br'), insecure_tls: el.querySelector('#px-insecure').checked }, el.querySelector('#px-secret').value);
     ok('Proxmox saved.'); rerender();
   }));
+  el.querySelector('#k-save').addEventListener('click', (e) => busyButton(e.target, 'Saving…', async () => {
+    if (go) await go.SaveServerKey(v('k-name'), el.querySelector('#k-key').value);
+    ok('Key saved and key bundle updated.'); rerender();
+  }));
+  el.querySelector('#iso-go').addEventListener('click', (e) => busyButton(e.target, 'Starting…', async () => {
+    if (go) await go.CreateRecoveryISO(el.querySelector('#iso-pass').value);
+    else window.dispatchEvent(new CustomEvent('vf-iso', { detail: { label: 'Downloading the base ISO', percent: 42 } }));
+  }));
   el.querySelector('#mp-save').addEventListener('click', (e) => busyButton(e.target, 'Saving…', async () => {
     const a = el.querySelector('#mp1').value;
     if (a !== el.querySelector('#mp2').value) throw new Error('The passphrases do not match');
@@ -94,3 +130,14 @@ export function mount(el, rerender) {
     ok(`Recovered keys for ${n} server(s).`); rerender();
   }));
 }
+
+// ISO progress events, shown wherever the Settings page is.
+function showISO(e) {
+  const box = document.getElementById('iso-prog');
+  if (!box) return;
+  if (e.error) box.innerHTML = `<div class="notice warn">${esc(e.error)}</div>`;
+  else if (e.done) box.innerHTML = `<div class="notice good"><b>Saved ${esc(e.path)}</b>Boot it in a VM or write it to USB. Keep it with your other recovery notes.</div>`;
+  else box.innerHTML = `<div class="ok" style="font-size:13px">${esc(e.label)}${e.percent ? ' · ' + Math.round(e.percent) + '%' : ''}</div><div class="bar"><div style="width:${Math.round(e.percent || 0)}%"></div></div>`;
+}
+window.runtime?.EventsOn?.('iso', showISO);
+window.addEventListener('vf-iso', (e) => showISO(e.detail));

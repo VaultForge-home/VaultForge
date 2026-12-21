@@ -1,4 +1,5 @@
 import { go, events, esc, field, busyButton, toast, loadServers } from '../core.js';
+import * as consoles from './consoles.js';
 
 const STEPS = [
   'Installing NetBird, the agent and the old server\'s keys', 'Connecting to the new agent',
@@ -9,6 +10,12 @@ let fp = '';
 let pick = '';
 
 export async function render() {
+  const cons = await consoles.load();
+  const top = `<div class="head"><div><h1>Disaster recovery</h1><p class="sub">Boot the recovery ISO anywhere and unlock it, or rebuild a lost server on a fresh VPS over SSH.</p></div></div>` + await consoles.render(cons);
+  return top + '<h2 style="margin-top:12px">Or rebuild on a fresh VPS over SSH</h2>' + await renderRebuild();
+}
+
+async function renderRebuild() {
   const list = go ? await go.RebuildCandidates() : [{ name: 'game-vps', online: false, has_key: false, targets: ['rustfs'] }, { name: 'mail-vps', online: true, has_key: true, targets: ['rustfs'] }];
   if (!list.length) return '<div class="head"><div><h1>Disaster recovery</h1></div></div><p class="muted">No servers yet.</p>';
   const lost = list.filter((s) => !s.online);
@@ -22,7 +29,7 @@ export async function render() {
   const result = prog.server !== cur.name ? '' : prog.error ? `<div class="notice warn" role="alert"><b>Rebuild stopped:</b> ${esc(prog.error)}</div>`
     : prog.done ? `<div class="notice good" role="status"><b>${esc(cur.name)} is back.</b> Backups have resumed on the new server.</div>` : '';
   return `${lost.length ? `<div class="notice warn" role="alert"><b>${lost.map((s) => esc(s.name)).join(', ')} ${lost.length === 1 ? 'is' : 'are'} unreachable.</b> The copies in S3 are safe.</div>` : ''}
-  <div class="head"><div><h1>Rebuild ${esc(cur.name)} on a new server</h1><p class="sub">Order a fresh VPS with the same Ubuntu version, enter its address and root password, and VaultForge rebuilds it from S3.</p></div>
+  <div class="head"><div><h2 style="font-size:20px">Rebuild ${esc(cur.name)} on a new server</h2><p class="sub">Order a fresh VPS with the same Ubuntu version, enter its address and root password, and VaultForge rebuilds it from S3.</p></div>
     <label class="field">Server<select id="pick">${list.map((s) => `<option ${s.name === cur.name ? 'selected' : ''}>${esc(s.name)}${s.online ? ' (online)' : ''}</option>`).join('')}</select></label></div>
   <div class="split">
     <section class="card">
@@ -44,6 +51,7 @@ export async function render() {
 }
 
 export function mount(el, rerender) {
+  consoles.mount(el, rerender);
   const v = (id) => el.querySelector(`#${id}`)?.value.trim() ?? '';
   el.querySelector('#pick')?.addEventListener('change', (e) => { pick = e.target.value.replace(' (online)', ''); fp = ''; rerender(); });
   el.querySelector('#go')?.addEventListener('click', (e) => busyButton(e.target, 'Working…', async () => {

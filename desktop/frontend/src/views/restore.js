@@ -68,7 +68,7 @@ export async function render(arg) {
     summary = `Put the whole of ${server} back from ${fromLabel}, as of ${when}.`;
     cta = 'Restore whole server';
     body = `<div class="notice warn">This replaces the server's files with the backup. Boot files, disks, network settings, NetBird and VaultForge itself are left alone. A safety backup is taken first. Reboot afterwards.</div>
-      <label class="field">Type <b>${esc(server)}</b> to confirm<input id="confirm" value="${esc(ui.confirm)}" autocomplete="off"></label>`;
+      <label class="field"><span>Type <b>${esc(server)}</b> to confirm</span><input id="confirm" value="${esc(ui.confirm)}" autocomplete="off"></label>`;
   } else {
     summary = ui.images.length ? `Create a VM from ${server}'s newest disk image (${esc(ui.images[0].name)}).` : `${server} has no disk images yet.`;
     cta = ui.to === 'proxmox' ? 'Create VM on Proxmox' : 'Build VMware .ova';
