@@ -204,5 +204,27 @@ func Parse(b []byte) (*Config, error) {
 	return &c, nil
 }
 
+// Save writes the config back (keeping the previous file as .bak). It is
+// validated first, so a bad change never replaces a working config.
+func Save(path string, c *Config) error {
+	b, err := yaml.Marshal(c)
+	if err != nil {
+		return err
+	}
+	if _, err := Parse(b); err != nil {
+		return fmt.Errorf("refusing to save an invalid config: %w", err)
+	}
+	if old, err := os.ReadFile(path); err == nil {
+		if err := os.WriteFile(path+".bak", old, 0o600); err != nil {
+			return err
+		}
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append([]byte("# Managed by VaultForge. Previous version: vaultforge.yaml.bak\n"), b...), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
 // Timeout is the longest a single job may run before it is cancelled.
 const Timeout = 24 * time.Hour

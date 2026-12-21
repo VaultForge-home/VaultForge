@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/VaultForge-home/vaultforge/internal/config"
@@ -43,5 +44,20 @@ func TestRunUnknownJob(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestEnableImageJobNeedsTarget(t *testing.T) {
+	dir := t.TempDir()
+	p := dir + "/vf.yaml"
+	os.WriteFile(p, []byte("server_name: s\nlocal: {path: "+dir+"}\n"), 0o600)
+	cfg, _ := config.Load(p)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := &Server{Runner: jobs.NewRunner(cfg, log), Log: log, ConfigPath: p, Restart: func() {}}
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	resp, _ := http.Post(ts.URL+"/v1/image-job", "application/json", nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400 without targets", resp.StatusCode)
 	}
 }

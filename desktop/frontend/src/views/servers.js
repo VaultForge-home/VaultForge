@@ -13,12 +13,19 @@ function card(s) {
   const statusCls = !s.online || (last && !ok) ? 'bad' : 'ok';
   const rows = [['Local', copies.has('local')], ...targets.map((t) => [t, copies.has(t)])]
     .map(([n, has]) => `<div class="kv"><span class="muted">${esc(n)}</span><span>${last ? `${ago(last.finished)} ${has ? '✓' : '<span class="bad">✗</span>'}` : '—'}</span></div>`).join('');
+  const img = jobs.find((j) => j.kind === 'image' && j.schedule);
+  const imgRow = !s.online ? '' : img
+    ? `<div class="kv"><span class="muted">Disk image</span><span>${img.last ? `${ago(img.last.finished)} ${img.last.status === 'succeeded' ? '✓' : '<span class="bad">✗</span>'}` : 'Scheduled'}</span></div>`
+    : `<div class="kv"><span class="muted">Disk image</span><span class="warnc">None</span></div>
+       <div class="notice warn" style="font-size:13px">No disk image yet, so the recovery ISO can't rebuild this server on an empty disk.
+       <button data-image="${esc(s.name)}">Enable weekly disk image</button></div>`;
   const prog = run ? `<div class="ok" style="font-size:12px">${esc(run.progress?.phase ?? 'Running')} · ${Math.round(run.progress?.percent ?? 0)}%</div>
     <div class="bar"><div style="width:${Math.min(100, Math.round(run.progress?.percent ?? 0))}%"></div></div>` : '';
   return `<section class="card" aria-label="${esc(s.name)}">
     <div class="kv" style="align-items:flex-start"><div><h2>${esc(s.name)}</h2><div class="muted mono" style="font-size:12px">${esc(s.status?.os ?? s.url)}</div></div>
       <span class="${statusCls}" style="font-size:12px">${statusTxt}</span></div>
     ${s.online ? rows : `<div class="muted" style="font-size:13px">${esc(s.error)}</div>`}
+    ${imgRow}
     ${prog}
     <div class="row" style="margin-top:auto">
       <button class="primary grow" data-backup="${esc(s.name)}" ${!s.online || run ? 'disabled' : ''}>${run ? 'Backing up…' : 'Back up now'}</button>
@@ -60,6 +67,17 @@ export function mount(el, rerender) {
     setTimeout(async () => { await loadServers(); rerender(); }, 1500);
   };
   el.querySelectorAll('[data-backup]').forEach((b) => b.addEventListener('click', () => start(b.dataset.backup, b)));
+  el.querySelectorAll('[data-image]').forEach((b) => b.addEventListener('click', async () => {
+    const name = b.dataset.image;
+    if (!confirm(`Add a weekly disk image of ${name}'s system disk, streamed to S3 every Sunday at 03:00 (about 20-30 GB upload a week for a typical server)? The first image starts right away.`)) return;
+    b.disabled = true;
+    b.textContent = 'Enabling…';
+    try {
+      const r = go ? await go.EnableImage(name) : { device: '/dev/sda', target: 'rustfs' };
+      toast(`Weekly image enabled for ${r.device} → ${r.target}. The first image starts in a moment.`, 'good');
+    } catch (e) { toast(`${name}: ${e}`); }
+    setTimeout(async () => { await loadServers(); rerender(); }, 8000);
+  }));
   el.querySelector('#all')?.addEventListener('click', (e) => {
     state.servers.filter((s) => s.online).forEach((s) => {
       const b = el.querySelector(`[data-backup="${CSS.escape(s.name)}"]`);

@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
 const sample = `
 server_name: mail-vps
@@ -67,5 +70,31 @@ func TestParseRejectsUnknownTarget(t *testing.T) {
 func TestParseRequiresLocal(t *testing.T) {
 	if _, err := Parse([]byte("jobs: []\n")); err == nil {
 		t.Fatal("expected error when local.path is missing")
+	}
+}
+
+func TestSaveRoundTripAndBackup(t *testing.T) {
+	dir := t.TempDir()
+	p := dir + "/vf.yaml"
+	orig := "server_name: s\nlocal: {path: /x}\ntargets: [{name: r, endpoint: h:9000, bucket: b}]\njobs: [{id: f, kind: files, targets: [r]}]\n"
+	os.WriteFile(p, []byte(orig), 0o600)
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Jobs = append(c.Jobs, Job{ID: "weekly-image", Kind: KindImage, Device: "/dev/sda", Stream: true, Targets: []string{"r"}, Format: "raw"})
+	if err := Save(p, c); err != nil {
+		t.Fatal(err)
+	}
+	c2, err := Load(p)
+	if err != nil || len(c2.Jobs) != 2 || !c2.Jobs[1].Stream || !c2.Update.IsEnabled() {
+		t.Fatalf("reload: %v %+v", err, c2)
+	}
+	if b, _ := os.ReadFile(p + ".bak"); string(b) != orig {
+		t.Fatal("backup missing")
+	}
+	c2.Jobs = append(c2.Jobs, Job{ID: "bad", Kind: KindImage, Stream: true}) // no device, no targets
+	if err := Save(p, c2); err == nil {
+		t.Fatal("saved an invalid config")
 	}
 }

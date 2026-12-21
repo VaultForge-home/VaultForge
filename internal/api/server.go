@@ -23,6 +23,8 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/VaultForge-home/vaultforge/internal/config"
+	"github.com/VaultForge-home/vaultforge/internal/engine/block"
 	"github.com/VaultForge-home/vaultforge/internal/engine/files"
 	"github.com/VaultForge-home/vaultforge/internal/jobs"
 	"github.com/VaultForge-home/vaultforge/internal/update"
@@ -37,6 +39,11 @@ type Server struct {
 	Log    *slog.Logger
 	// NextRuns reports upcoming scheduled runs (from the scheduler).
 	NextRuns func() map[string]time.Time
+	// ConfigPath lets the app change the agent's own config (image job).
+	ConfigPath string
+	// Restart is called after the config changed; the service manager
+	// starts the agent again. Defaults to os.Exit(1).
+	Restart func()
 	// Updater is optional; nil disables the update endpoints.
 	Updater *update.AgentUpdater
 	started time.Time
@@ -87,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/export", s.export)
 	mux.HandleFunc("GET /v1/downloads/{name}", s.download)
 	mux.HandleFunc("POST /v1/reboot", s.reboot)
+	mux.HandleFunc("POST /v1/image-job", s.enableImageJob)
 	mux.HandleFunc("GET /v1/update", s.updateStatus)
 	mux.HandleFunc("POST /v1/update", s.updateNow)
 	return mux
@@ -276,6 +284,72 @@ func (s *Server) reboot(w http.ResponseWriter, r *http.Request) {
 			_ = exec.Command("shutdown", "/r", "/t", "0").Run()
 		} else {
 			_ = exec.Command("systemctl", "reboot").Run()
+		}
+	}()
+}
+
+// ImageJobRequest is POST /v1/image-job.
+type ImageJobRequest struct {
+	Target   string `json:"target"`   // default: first target
+	Schedule string `json:"schedule"` // default: Sundays 03:00
+	Keep     int    `json:"keep"`     // default: 2
+}
+
+// enableImageJob adds a weekly image of the system disk, streamed to S3,
+// to this agent's own config, then restarts the agent to load it.
+func (s *Server) enableImageJob(w http.ResponseWriter, r *http.Request) {
+	var req ImageJobRequest
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
+	fail := func(code int, err error) { writeJSON(w, code, map[string]string{"error": err.Error()}) }
+	if s.ConfigPath == "" {
+		fail(http.StatusNotImplemented, errors.New("config path unknown"))
+		return
+	}
+	cfg, err := config.Load(s.ConfigPath)
+	if err != nil {
+		fail(http.StatusInternalServerError, err)
+		return
+	}
+	for _, j := range cfg.Jobs {
+		if j.Kind == config.KindImage && j.Schedule != "" {
+			fail(http.StatusConflict, fmt.Errorf("job %s already makes scheduled images", j.ID))
+			return
+		}
+	}
+	if len(cfg.Targets) == 0 {
+		fail(http.StatusBadRequest, errors.New("add an S3 target first: images are streamed to S3"))
+		return
+	}
+	target := cfg.Targets[0].Name
+	if req.Target != "" {
+		target = req.Target
+	}
+	dev, size, err := block.RootDisk()
+	if err != nil {
+		fail(http.StatusBadRequest, err)
+		return
+	}
+	if req.Schedule == "" {
+		req.Schedule = "0 3 * * 0"
+	}
+	if req.Keep <= 0 {
+		req.Keep = 2
+	}
+	cfg.Jobs = append(cfg.Jobs, config.Job{
+		ID: "weekly-image", Kind: config.KindImage, Schedule: req.Schedule, Device: dev,
+		ImageMode: "skip-zero", Format: "raw", Stream: true, Targets: []string{target}, KeepImages: req.Keep,
+	})
+	if err := config.Save(s.ConfigPath, cfg); err != nil {
+		fail(http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job": "weekly-image", "device": dev, "size": size, "target": target, "restarting": true})
+	go func() {
+		time.Sleep(time.Second)
+		if s.Restart != nil {
+			s.Restart()
+		} else {
+			os.Exit(1)
 		}
 	}()
 }

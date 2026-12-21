@@ -76,3 +76,5 @@ details summary { cursor: pointer; min-height: 32px; }
 .crumbs { color: var(--muted); padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 h2.muted { font-size: 14px; color: var(--muted); }
 select { min-height: 44px; }
+
+.warnc { color: var(--warn); }
