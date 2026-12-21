@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/VaultForge-home/vaultforge/internal/jobs"
+	"github.com/VaultForge-home/vaultforge/internal/update"
 )
 
 // Version is set at build time with -ldflags.
@@ -31,7 +32,9 @@ type Server struct {
 	Log    *slog.Logger
 	// NextRuns reports upcoming scheduled runs (from the scheduler).
 	NextRuns func() map[string]time.Time
-	started  time.Time
+	// Updater is optional; nil disables the update endpoints.
+	Updater *update.AgentUpdater
+	started time.Time
 }
 
 // Status is GET /v1/status.
@@ -62,6 +65,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/history", s.history)
 	mux.HandleFunc("POST /v1/jobs/{id}/run", s.runJob)
 	mux.HandleFunc("GET /v1/snapshots", s.snapshots)
+	mux.HandleFunc("GET /v1/update", s.updateStatus)
+	mux.HandleFunc("POST /v1/update", s.updateNow)
 	return mux
 }
 
@@ -126,6 +131,33 @@ func (s *Server) snapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, snaps)
+}
+
+func (s *Server) updateStatus(w http.ResponseWriter, _ *http.Request) {
+	if s.Updater == nil {
+		writeJSON(w, http.StatusOK, update.Status{Current: Version})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Updater.Status())
+}
+
+// updateNow installs the newest release right away, skipping the
+// maintenance window and the stable-channel delay ("Update now" in the app).
+func (s *Server) updateNow(w http.ResponseWriter, _ *http.Request) {
+	if s.Updater == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "updates not configured"})
+		return
+	}
+	if s.Runner.Busy() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a job is running; try again when it finishes"})
+		return
+	}
+	go func() {
+		if err := s.Updater.Check(context.Background(), true); err != nil {
+			s.Log.Warn("manual update failed", "err", err)
+		}
+	}()
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "checking"})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

@@ -93,6 +93,13 @@ func (r *Runner) History(limit int) []Run {
 	return out
 }
 
+// Busy reports whether any job is in progress.
+func (r *Runner) Busy() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.running) > 0
+}
+
 // IsRunning reports whether a job is in progress.
 func (r *Runner) IsRunning(id string) bool {
 	r.mu.Lock()

@@ -1,0 +1,74 @@
+name: Release
+
+# Push a tag like v0.2.0 to publish a signed release. Agents and the desktop
+# app pick it up automatically (canary servers right away, stable a day later).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  agents:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: make agents VERSION=${{ github.ref_name }}
+      - uses: actions/upload-artifact@v5
+        with:
+          name: agents
+          path: bin/
+
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: desktop/go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+      - name: Build
+        working-directory: desktop
+        run: wails build -platform windows/amd64 -clean -ldflags "-X main.Version=${{ github.ref_name }}"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: desktop
+          path: desktop/build/bin/VaultForge.exe
+
+  publish:
+    needs: [agents, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v6
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Sign manifest
+        env:
+          VF_SIGNING_KEY: ${{ secrets.VF_SIGNING_KEY }}
+        run: |
+          ls -la dist
+          go run ./cmd/vfrelease manifest -version "${{ github.ref_name }}" dist
+          go run ./cmd/vfrelease sign dist/manifest.json
+          go run ./cmd/vfrelease verify dist/manifest.json
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags="--generate-notes --title ${{ github.ref_name }}"
+          case "${{ github.ref_name }}" in *-*) flags="$flags --prerelease";; esac
+          gh release create "${{ github.ref_name }}" dist/* $flags
