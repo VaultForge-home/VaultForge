@@ -68,3 +68,11 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .choice { flex-direction: row; align-items: flex-start; cursor: pointer; }
 textarea { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); color: var(--text); font-size: 12px; width: 100%; box-sizing: border-box; }
 details summary { cursor: pointer; min-height: 32px; }
+.grid.three { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.choice-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 14px 16px; min-height: 64px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel); color: var(--text); font-family: inherit; cursor: pointer; flex: 1 1 200px; }
+.choice-card.on { border: 2px solid var(--accent); background: #0B2A27; }
+.choice-card .muted { font-size: 13px; font-weight: 400; }
+.browser { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; max-height: 280px; overflow: auto; display: flex; flex-direction: column; gap: 6px; font-family: var(--mono); font-size: 13px; }
+.crumbs { color: var(--muted); padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+h2.muted { font-size: 14px; color: var(--muted); }
+select { min-height: 44px; }

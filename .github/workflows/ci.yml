@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - name: Install restic (Linux end-to-end tests)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq restic
       - run: go vet ./...
       - run: go test ./...
       - name: Desktop logic tests

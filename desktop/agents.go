@@ -49,9 +49,10 @@ type Settings struct {
 	ClientKey  string `json:"client_key,omitempty"`
 	AgentCA    string `json:"agent_ca,omitempty"`
 
-	NetBirdURL   string   `json:"netbird_url,omitempty"`
-	NetBirdGroup string   `json:"netbird_group,omitempty"`
-	Targets      []Target `json:"targets,omitempty"`
+	NetBirdURL   string          `json:"netbird_url,omitempty"`
+	NetBirdGroup string          `json:"netbird_group,omitempty"`
+	Targets      []Target        `json:"targets,omitempty"`
+	Proxmox      ProxmoxSettings `json:"proxmox,omitempty"`
 }
 
 func appDir() (string, error) {

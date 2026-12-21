@@ -2,6 +2,7 @@ import { go, esc, toast, field, busyButton } from '../core.js';
 
 export async function render() {
   const s = go ? await go.Setup() : { netbird_url: 'https://vpn.hardynetworks.net', netbird_group: 'servers', has_token: true, has_passphrase: false, targets: [{ name: 'rustfs', endpoint: '100.71.103.57:9000', bucket: 'vaultforge', region: 'us-east-1', access_key: 'vaultforge-game', no_delete: true }], missing: ['a master passphrase'] };
+  const px = go ? await go.GetProxmox() : {};
   const targets = (s.targets ?? []).map((t) => `<tr><td>${esc(t.name)}</td><td class="mono">${esc(t.endpoint)}/${esc(t.bucket)}</td><td>${t.no_delete ? 'locked bucket' : ''}</td></tr>`).join('');
   return `<div class="head"><div><h1>Settings</h1><p class="sub">Everything secret here is encrypted for your Windows user (DPAPI) and never written to settings.json.</p></div></div>
   ${s.missing?.length ? `<div class="notice warn">Needed before adding servers: ${esc(s.missing.join(', '))}.</div>` : '<div class="notice good">Setup is complete. You can add servers with one click.</div>'}
@@ -33,6 +34,21 @@ export async function render() {
     </details>
   </section>
 
+  <section class="card"><h2>Proxmox (for "restore as a new VM")</h2>
+    <p class="muted" style="margin:0">Create an API token in Proxmox (Datacenter → Permissions → API Tokens) with a role allowing VM.Allocate, VM.Config.*, Datastore.AllocateSpace and Datastore.AllocateTemplate. Proxmox VE 8.2 or newer is needed for disk import.</p>
+    <div class="grid two">
+      ${field('Address', `id="px-url" value="${esc(px.base_url || '')}" placeholder="https://pve.lan:8006"`)}
+      ${field('Node', `id="px-node" value="${esc(px.node || 'pve')}"`)}
+      ${field('Token ID', `id="px-tid" value="${esc(px.token_id || '')}" placeholder="vaultforge@pve!restore"`)}
+      ${field(px.has_secret ? 'Token secret (saved; leave empty to keep)' : 'Token secret', 'id="px-secret" type="password" autocomplete="off"')}
+      ${field('Import storage (allows "import")', `id="px-imp" value="${esc(px.import_storage || 'local')}"`)}
+      ${field('Disk storage', `id="px-disk" value="${esc(px.disk_storage || 'local-lvm')}"`)}
+      ${field('Network bridge', `id="px-br" value="${esc(px.bridge || 'vmbr0')}"`)}
+    </div>
+    <label class="check"><input type="checkbox" id="px-insecure" ${px.insecure_tls ? 'checked' : ''}>Accept Proxmox's self-signed certificate</label>
+    <div class="row"><button id="px-save">Save</button></div>
+  </section>
+
   <section class="card"><h2>Master passphrase</h2>
     <p class="muted" style="margin:0">Encrypts the key bundle stored in every bucket: each server's encryption key, its config and this app's certificate authority. With this passphrase and bucket access, a new PC can restore everything. <b>Store it in your password manager. It cannot be recovered.</b></p>
     <div class="grid two">
@@ -62,6 +78,10 @@ export function mount(el, rerender) {
   el.querySelector('#t-save').addEventListener('click', (e) => busyButton(e.target, 'Testing…', async () => {
     if (go) await go.SaveTarget({ name: v('t-name'), endpoint: v('t-endpoint'), bucket: v('t-bucket'), region: v('t-region'), access_key: v('t-access'), secret_key: el.querySelector('#t-secret').value, use_ssl: el.querySelector('#t-ssl').checked, no_delete: el.querySelector('#t-nodelete').checked });
     ok('Target reachable and saved.'); rerender();
+  }));
+  el.querySelector('#px-save').addEventListener('click', (e) => busyButton(e.target, 'Saving…', async () => {
+    if (go) await go.SaveProxmox({ base_url: v('px-url'), token_id: v('px-tid'), node: v('px-node'), import_storage: v('px-imp'), disk_storage: v('px-disk'), bridge: v('px-br'), insecure_tls: el.querySelector('#px-insecure').checked }, el.querySelector('#px-secret').value);
+    ok('Proxmox saved.'); rerender();
   }));
   el.querySelector('#mp-save').addEventListener('click', (e) => busyButton(e.target, 'Saving…', async () => {
     const a = el.querySelector('#mp1').value;

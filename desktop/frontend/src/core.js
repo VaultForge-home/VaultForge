@@ -8,9 +8,9 @@ export const events = window.runtime;
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const SAMPLE = [
-  { name: 'game-vps', url: 'https://100.71.56.18:7420', online: true, status: { server: 'game-vps', os: 'linux/amd64', jobs: [
+  { name: 'game-vps', url: 'https://100.71.56.18:7420', online: true, status: { server: 'game-vps', os: 'linux/amd64', targets: ['rustfs'], tasks: {}, jobs: [
     { id: 'nightly-files', kind: 'files', schedule: '0 2 * * *', targets: ['rustfs'], last: { status: 'succeeded', finished: new Date().toISOString(), message: 'snapshot 03e40cd1: 636 new, 157 changed files', copies: ['local', 'rustfs'] } }] } },
-  { name: 'mail-vps', url: 'https://100.71.56.40:7420', online: true, status: { server: 'mail-vps', os: 'linux/amd64', jobs: [
+  { name: 'mail-vps', url: 'https://100.71.56.40:7420', online: true, status: { server: 'mail-vps', os: 'linux/amd64', targets: ['rustfs'], tasks: {}, jobs: [
     { id: 'nightly-files', kind: 'files', schedule: '30 2 * * *', targets: ['rustfs'], running: true, progress: { phase: 'Uploading to rustfs', percent: 64 } }] } },
 ];
 

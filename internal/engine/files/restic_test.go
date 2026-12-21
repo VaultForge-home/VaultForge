@@ -20,3 +20,19 @@ func TestParseSummaryMissing(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestParseLs(t *testing.T) {
+	out := []byte(`{"time":"2026-12-21T20:08:18Z","struct_type":"snapshot"}
+{"name":"etc","type":"dir","path":"/etc","struct_type":"node"}
+{"name":"hostname","type":"file","path":"/etc/hostname","size":12,"struct_type":"node"}
+{"name":"ssh","type":"dir","path":"/etc/ssh","struct_type":"node"}
+{"name":"sshd_config","type":"file","path":"/etc/ssh/sshd_config","struct_type":"node"}
+`)
+	n := parseLs(out, "/etc")
+	if len(n) != 2 || n[0].Name != "hostname" || n[1].Type != "dir" {
+		t.Fatalf("children of /etc: %+v", n)
+	}
+	if root := parseLs(out, "/"); len(root) != 1 || root[0].Name != "etc" {
+		t.Fatalf("children of /: %+v", root)
+	}
+}
