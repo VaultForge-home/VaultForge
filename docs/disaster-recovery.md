@@ -46,3 +46,30 @@ restic -r s3:http://<rustfs-ip>:9000/vaultforge/<server>/files restore latest -t
 ```
 
 The repository password is the server's encryption key (in your password manager, and in the key bundle).
+
+## Recovery ISO
+
+Every release includes `vaultforge-recovery-amd64.iso`, a Debian live system (BIOS, UEFI and Secure Boot) with:
+- restic and the VaultForge agent
+- NetBird
+- disk tools: parted, growpart, LVM, ext4/xfs/btrfs
+- drivers for VirtIO, VMware and Hyper-V, plus firmware for common physical hardware
+
+The base ISO holds no secrets. The desktop app makes your own copy (**Settings → Recovery ISO**) by writing your recovery config into a 1 MiB slot reserved inside the ISO. The config is encrypted with your master passphrase, and holds:
+- the S3 targets
+- every server's encryption key
+- a reusable, *ephemeral* NetBird setup key for the `recovery` group
+- a certificate for the app connection
+
+**When it boots:**
+1. Type the master passphrase on the console. After 5 wrong tries, the keys stay locked until a reboot.
+2. The console joins NetBird as `recovery-xxxx` and waits for the app.
+3. In **Disaster recovery**, pick the server and the disk. The console then:
+   1. writes the newest weekly image onto the disk
+   2. grows the system partition (plain partitions or LVM)
+   3. lays the newest file backup on top
+   4. switches a static network config to DHCP
+   5. drops the stale local repository, so the next backup downloads the full history from S3
+4. Detach the ISO and start the machine. It comes back under its own name in NetBird.
+
+A shell is on Ctrl+Alt+F2. Every pull request that touches the ISO boots it in QEMU (BIOS and UEFI) before it can merge.

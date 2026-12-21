@@ -1,0 +1,7 @@
+#!/bin/sh
+# Install NetBird from its official apt repository.
+set -e
+curl -fsSL https://pkgs.netbird.io/debian/public.key | gpg --dearmor -o /usr/share/keyrings/netbird-archive-keyring.gpg
+echo 'deb [signed-by=/usr/share/keyrings/netbird-archive-keyring.gpg] https://pkgs.netbird.io/debian stable main' > /etc/apt/sources.list.d/netbird.list
+apt-get update
+apt-get install -y --no-install-recommends netbird

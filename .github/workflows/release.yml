@@ -63,8 +63,14 @@ jobs:
           name: desktop
           path: desktop/build/bin/VaultForge.exe
 
+  iso:
+    needs: version
+    uses: ./.github/workflows/iso.yml
+    with:
+      version: ${{ needs.version.outputs.tag }}
+
   publish:
-    needs: [version, agents, desktop]
+    needs: [version, agents, desktop, iso]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -81,6 +87,7 @@ jobs:
         env:
           VF_SIGNING_KEY: ${{ secrets.VF_SIGNING_KEY }}
         run: |
+          rm -f dist/serial-*.log
           ls -la dist
           go run ./cmd/vfrelease manifest -version "${{ needs.version.outputs.tag }}" dist
           go run ./cmd/vfrelease sign dist/manifest.json

@@ -1,7 +1,9 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -83,6 +85,13 @@ func (r *Runner) runImageStream(ctx context.Context, j *config.Job, run *Run) er
 	if err != nil {
 		return err
 	}
+	// Sidecar with what a restore needs to know before writing a disk.
+	firmware := "bios"
+	if _, err := os.Stat("/sys/firmware/efi"); err == nil {
+		firmware = "uefi"
+	}
+	meta, _ := json.Marshal(ImageMeta{Server: r.Cfg.ServerName, Device: j.Device, DiskSize: res.Size, Firmware: firmware, Created: time.Now().UTC()})
+	_ = b.PutOverwrite(ctx, key+".json", bytes.NewReader(meta), int64(len(meta)))
 	run.Bytes = uploaded
 	run.Message = fmt.Sprintf("disk image %s (%s disk, %s uploaded) streamed to %s", name, humanBytes(res.Size), humanBytes(uploaded), t.Name)
 	if !t.NoDelete {
@@ -98,15 +107,25 @@ func (r *Runner) pruneRemoteImages(ctx context.Context, b *storage.S3Bucket, t c
 	}
 	var keys []string
 	for _, o := range objs {
-		if strings.HasPrefix(path.Base(o.Key), namePrefix) {
+		if strings.HasPrefix(path.Base(o.Key), namePrefix) && strings.HasSuffix(o.Key, ".img.zst") {
 			keys = append(keys, o.Key)
 		}
 	}
 	sort.Strings(keys)
 	for len(keys) > keep {
 		_ = b.Delete(ctx, keys[0])
+		_ = b.Delete(ctx, keys[0]+".json")
 		keys = keys[1:]
 	}
+}
+
+// ImageMeta is stored next to each streamed image as <name>.json.
+type ImageMeta struct {
+	Server   string    `json:"server"`
+	Device   string    `json:"device"`
+	DiskSize int64     `json:"disk_size"`
+	Firmware string    `json:"firmware"` // "uefi" or "bios"
+	Created  time.Time `json:"created"`
 }
 
 // remoteImages lists streamed images in every target.
@@ -124,6 +143,9 @@ func (r *Runner) remoteImages(ctx context.Context) []ImageInfo {
 			continue
 		}
 		for _, o := range objs {
+			if !strings.HasSuffix(o.Key, ".img.zst") {
+				continue
+			}
 			out = append(out, ImageInfo{Name: path.Base(o.Key), Size: o.Size, Created: o.Modified, Source: t.Name})
 		}
 	}

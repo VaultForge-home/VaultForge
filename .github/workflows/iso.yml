@@ -1,0 +1,64 @@
+name: Recovery ISO
+
+# Builds the recovery ISO and boots it in QEMU (BIOS and UEFI). Runs on pull
+# requests that touch the ISO, and is called by the release workflow.
+on:
+  pull_request:
+    paths:
+      - "iso/**"
+      - "internal/recovery/**"
+      - ".github/workflows/iso.yml"
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build the agent
+        run: |
+          VERSION="${{ inputs.version }}"; VERSION="${VERSION:-dev-$(git rev-parse --short HEAD)}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "-s -w -X github.com/VaultForge-home/vaultforge/internal/api.Version=$VERSION" -o iso/vaultforge-agent ./cmd/vaultforge-agent
+      - name: Build the ISO (Debian live, in a container)
+        run: docker run --rm --privileged -v "$PWD":/src -w /src/iso debian:trixie ./build.sh "$VERSION" /src/iso/vaultforge-agent
+      - name: Boot test (BIOS and UEFI)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 ovmf >/dev/null
+          accel=tcg; if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; accel=kvm; fi
+          boot() {
+            name=$1; shift
+            log="serial-$name.log"; : > "$log"
+            timeout 900 qemu-system-x86_64 -accel $accel -m 2048 -smp 2 -cdrom dist/vaultforge-recovery-amd64.iso \
+              -drive file=disk.img,format=raw,if=virtio -nic user,model=virtio-net-pci -display none -serial file:"$log" "$@" &
+            pid=$!
+            for i in $(seq 1 180); do
+              if grep -q "VAULTFORGE-RECOVERY: READY" "$log"; then echo "$name: booted to the recovery console"; kill $pid; return 0; fi
+              sleep 5
+            done
+            echo "$name: did not reach the recovery console"; tail -n 60 "$log"; kill $pid; return 1
+          }
+          truncate -s 8G disk.img
+          boot bios
+          boot uefi -bios /usr/share/ovmf/OVMF.fd
+      - uses: actions/upload-artifact@v5
+        with:
+          name: recovery-iso
+          path: dist/vaultforge-recovery-amd64.iso
+          retention-days: 7
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: boot-logs
+          path: serial-*.log

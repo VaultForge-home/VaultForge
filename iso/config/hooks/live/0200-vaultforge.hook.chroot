@@ -1,0 +1,7 @@
+#!/bin/sh
+# Enable networking and the recovery console; shell on tty2.
+set -e
+systemctl enable systemd-networkd systemd-resolved vaultforge-recovery.service
+systemctl disable getty@tty1.service || true
+chmod 755 /usr/local/bin/vaultforge-agent
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf || true

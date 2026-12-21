@@ -1,0 +1,46 @@
+#!/bin/bash
+# Builds the VaultForge recovery ISO. Runs inside a privileged Debian container:
+#   docker run --rm --privileged -v "$PWD":/src -w /src/iso debian:trixie ./build.sh VERSION AGENT_BINARY
+set -euo pipefail
+VERSION=${1:?version}
+AGENT=${2:?path to vaultforge-agent-linux-amd64}
+
+apt-get update -qq
+apt-get install -y -qq live-build debootstrap xorriso squashfs-tools grub-efi-amd64-bin grub-pc-bin \
+  mtools dosfstools isolinux syslinux-common shim-signed grub-efi-amd64-signed >/dev/null
+
+work=$(mktemp -d)
+cp -r config "$work/config-src"
+cd "$work"
+lb config \
+  --distribution trixie \
+  --archive-areas "main contrib non-free-firmware" \
+  --debian-installer none \
+  --binary-images iso-hybrid \
+  --bootloaders "grub-efi syslinux" \
+  --uefi-secure-boot enable \
+  --firmware-binary true --firmware-chroot true \
+  --apt-recommends false \
+  --memtest none \
+  --iso-volume "VAULTFORGE_RECOVERY" \
+  --iso-application "VaultForge Recovery" \
+  --iso-publisher "VaultForge" \
+  --bootappend-live "boot=live components quiet console=tty0 console=ttyS0,115200n8 hostname=vaultforge-recovery live-config.noautologin"
+cp -r config-src/* config/
+
+# The agent, and the empty 1 MiB recovery slot the desktop app fills in.
+install -D -m 755 "$AGENT" config/includes.chroot/usr/local/bin/vaultforge-agent
+mkdir -p config/includes.binary/vaultforge
+"$AGENT" emit-empty-slot > config/includes.binary/vaultforge/recovery.slot
+
+# Boot straight into recovery after 3 seconds (default menus wait for a key).
+cp -r /usr/share/live/build/bootloaders config/bootloaders
+sed -i 's/^timeout .*/timeout 30/' config/bootloaders/syslinux_common/*.cfg 2>/dev/null || true
+grep -rl 'set timeout' config/bootloaders/grub-pc 2>/dev/null | xargs -r sed -i 's/set timeout=.*/set timeout=3/'
+
+lb build
+iso=$(ls -1 *.iso | head -n1)
+mkdir -p /src/dist
+cp "$iso" /src/dist/vaultforge-recovery-amd64.iso
+echo "built VaultForge recovery ISO ${VERSION}: $(du -h "$iso" | cut -f1)"
+ls -la /src/dist
