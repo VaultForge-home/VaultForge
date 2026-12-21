@@ -2,11 +2,11 @@
 
 ## How it works
 
-1. Pushing a tag like `v0.2.0` runs `.github/workflows/release.yml`, which:
+1. Changing the `VERSION` file on `main` (for example to `v0.2.0`, normally through a pull request) runs `.github/workflows/release.yml`, which:
    - builds the agents (Linux amd64/arm64, Windows) and `VaultForge.exe`
    - writes `manifest.json` with the SHA-256 of every file
    - signs it with the `VF_SIGNING_KEY` secret (Ed25519) → `manifest.json.sig`
-   - publishes a GitHub release with all of it. A tag containing `-` (for example `v0.3.0-beta.1`) becomes a pre-release.
+   - publishes a GitHub release with all of it, and creates the tag. A version containing `-` (for example `v0.3.0-beta.1`) becomes a pre-release.
 2. **Agents** check every 30 minutes inside their update window (default 04:00–06:00 server time), and never while a job runs.
    - `channel: canary` installs a new release right away.
    - `channel: stable` (the default) waits 24 hours after the release, so a canary server runs it first.
@@ -22,9 +22,7 @@ Add the private key as an Actions secret: **Settings → Secrets and variables �
 
 ## Cutting a release
 
-```bash
-git tag v0.2.0 && git push origin v0.2.0
-```
+Edit `VERSION` (for example `v0.2.0`), open a pull request and merge it. The release appears a few minutes after the merge. A version that is already released is refused.
 
 ## Rotating the key
 
