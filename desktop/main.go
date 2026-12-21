@@ -24,6 +24,7 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 14, G: 19, B: 24, A: 1},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,
+		OnShutdown:       app.shutdown,
 		Bind:             []interface{}{app},
 	})
 	if err != nil {

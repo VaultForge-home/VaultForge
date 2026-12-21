@@ -22,7 +22,20 @@ type Config struct {
 	Targets []S3Target     `yaml:"targets"`
 	Jobs    []Job          `yaml:"jobs"`
 	Restic  ResticSettings `yaml:"restic"`
+	Update  UpdateConfig   `yaml:"update"`
 }
+
+// UpdateConfig controls automatic agent updates from signed GitHub releases.
+type UpdateConfig struct {
+	// Enabled defaults to true when the section is missing.
+	Enabled *bool  `yaml:"enabled"`
+	Channel string `yaml:"channel"` // "stable" (default) or "canary"
+	Window  string `yaml:"window"`  // local time, default "04:00-06:00"
+	Beta    bool   `yaml:"beta"`    // also install pre-releases
+}
+
+// IsEnabled applies the default.
+func (u UpdateConfig) IsEnabled() bool { return u.Enabled == nil || *u.Enabled }
 
 // APIConfig controls the management API the desktop app talks to.
 type APIConfig struct {
@@ -122,6 +135,15 @@ func Parse(b []byte) (*Config, error) {
 	}
 	if c.API.Listen == "" {
 		c.API.Listen = "127.0.0.1:7420"
+	}
+	if c.Update.Channel == "" {
+		c.Update.Channel = "stable"
+	}
+	if c.Update.Channel != "stable" && c.Update.Channel != "canary" {
+		return nil, fmt.Errorf("update.channel must be stable or canary")
+	}
+	if c.Update.Window == "" {
+		c.Update.Window = "04:00-06:00"
 	}
 	if c.Restic.Binary == "" {
 		c.Restic.Binary = "restic"

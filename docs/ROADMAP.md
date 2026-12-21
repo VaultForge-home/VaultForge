@@ -11,6 +11,11 @@
 - [x] systemd / Windows service install
 - [x] CI: tests on Linux and Windows, agent builds, Windows desktop build
 
+## Releases and updates ✅
+- [x] Signed GitHub releases (Ed25519 manifest)
+- [x] Agent auto-update with maintenance window, canary/stable channels, self-test and rollback
+- [x] Desktop app self-update on close
+
 ## Milestone 2 — Desktop app v1
 - [x] Wails shell, dashboard with live agent status, run jobs
 - [ ] Certificate setup wizard (create CA, issue agent and client certs)

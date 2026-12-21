@@ -112,6 +112,33 @@ const views = {
   },
 };
 
+views.updates = async () => {
+  const app = go ? await go.AppUpdateStatus() : { current: 'v0.1.0', latest: 'v0.2.0', ready: true };
+  const rows = await Promise.all(servers.filter((s) => s.online).map(async (s) => {
+    let u = { current: '?', channel: '?' };
+    try { u = go ? await go.AgentUpdate(s.url) : { current: 'v0.1.0', latest: 'v0.2.0', channel: 'stable', pending: 'v0.2.0 installs in 20h (stable channel waits for canary servers)' }; } catch (e) { u.last_error = String(e); }
+    if (typeof u === 'string') u = JSON.parse(u);
+    const status = u.last_error ? `<span class="bad">${esc(u.last_error)}</span>`
+      : u.pending ? esc(u.pending)
+      : u.latest && u.latest !== u.current ? 'Update available' : '<span class="ok">Up to date</span>';
+    return `<tr><td>${esc(s.name)}</td><td class="mono">${esc(u.current)}</td><td>${status}</td><td>${esc(u.channel)}</td>
+      <td><button data-agent-update="${esc(s.url)}">Update now</button></td></tr>`;
+  }));
+  return `<div class="head"><div><h1>Updates</h1><p class="sub">Signed releases from VaultForge-home/VaultForge. Agents update themselves between 04:00 and 06:00; canary servers first.</p></div>
+      <button id="check-app">Check now</button></div>
+    <section class="card"><h2>Desktop app</h2>
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <div class="muted">Installed <span class="mono">${esc(app.current)}</span>${app.latest ? ` · latest <span class="mono">${esc(app.latest)}</span>` : ''}${app.error ? ` · <span class="bad">${esc(app.error)}</span>` : ''}</div>
+        ${app.ready ? '<button class="primary" id="app-restart">Restart and update now</button>' : '<span class="ok">Up to date</span>'}
+      </div>
+      ${app.ready ? '<div class="muted" style="font-size:13px">Or just close the app; the update installs on exit.</div>' : ''}
+    </section>
+    <section class="card tbl"><h2 style="padding:16px 18px 0">Agents</h2>
+      <table><thead><tr><th>Server</th><th>Version</th><th>Status</th><th>Channel</th><th></th></tr></thead>
+      <tbody>${rows.join('') || '<tr><td colspan="5" class="muted">No agents online.</td></tr>'}</tbody></table>
+    </section>`;
+};
+
 const restoreModes = {
   files: '<h2>Files &amp; folders</h2><p class="muted">Browse a snapshot and restore into a side-by-side folder (safe), the original location, or download as .zip. Wired up in milestone 4.</p>',
   system: '<h2>Bare-metal restore</h2><p class="muted">Boot the target into rescue mode or the recovery ISO, stream the disk image back, then replay the newest file snapshot.</p><div class="notice warn">This wipes the target disk.</div>',
@@ -143,7 +170,7 @@ async function render() {
     else a.removeAttribute('aria-current');
   });
   const main = document.getElementById('view');
-  main.innerHTML = views[view]();
+  main.innerHTML = await views[view]();
 
   main.querySelectorAll('[data-run]').forEach((btn) => btn.addEventListener('click', () => {
     const [srvName, idx] = btn.dataset.run.split('|');
@@ -152,6 +179,12 @@ async function render() {
   }));
   main.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setRestoreMode(b.dataset.mode)));
   if (view === 'restore') setRestoreMode('vm');
+  main.querySelector('#check-app')?.addEventListener('click', async () => { if (go) await go.CheckAppUpdate(); render(); });
+  main.querySelector('#app-restart')?.addEventListener('click', () => go?.RestartAndUpdate());
+  main.querySelectorAll('[data-agent-update]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true; b.textContent = 'Updating…';
+    try { if (go) await go.UpdateAgentNow(b.dataset.agentUpdate); b.textContent = 'Started'; } catch (e) { b.textContent = 'Failed'; alertBox(String(e)); }
+  }));
   main.querySelector('#add')?.addEventListener('click', async () => {
     const n = prompt('Server name (e.g. mail-vps)');
     const u = n && prompt('Agent URL (e.g. https://100.64.0.10:7420)');

@@ -21,7 +21,7 @@ agents:
 
 # Windows desktop app (needs the Wails CLI: go install github.com/wailsapp/wails/v2/cmd/wails@latest)
 desktop:
-	cd desktop && wails build -platform windows/amd64 -clean
+	cd desktop && wails build -platform windows/amd64 -clean -ldflags "-X main.Version=$(VERSION)"
 
 desktop-dev:
 	cd desktop && wails dev

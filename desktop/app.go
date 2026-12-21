@@ -12,12 +12,47 @@ import (
 // JavaScript function under window.go.main.App.
 type App struct {
 	ctx context.Context
+	upd *selfUpdater
 }
 
 // NewApp creates the app.
-func NewApp() *App { return &App{} }
+func NewApp() *App { return &App{upd: newSelfUpdater()} }
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.upd.start(ctx)
+}
+
+// shutdown installs a downloaded update so the next launch runs it.
+func (a *App) shutdown(context.Context) { a.upd.install() }
+
+// AgentUpdate returns one agent's update status (GET /v1/update).
+func (a *App) AgentUpdate(agentURL string) (json.RawMessage, error) {
+	c, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	var raw json.RawMessage
+	err = c.call(a.ctx, http.MethodGet, strings.TrimRight(agentURL, "/")+"/v1/update", &raw)
+	return raw, err
+}
+
+// UpdateAgentNow tells an agent to install the newest release right away.
+func (a *App) UpdateAgentNow(agentURL string) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	return c.call(a.ctx, http.MethodPost, strings.TrimRight(agentURL, "/")+"/v1/update", nil)
+}
+
+func (a *App) client() (*agentClient, error) {
+	s, err := loadSettings()
+	if err != nil {
+		return nil, err
+	}
+	return newAgentClient(s)
+}
 
 // ServerStatus is one agent as the dashboard shows it.
 type ServerStatus struct {

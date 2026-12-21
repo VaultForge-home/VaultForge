@@ -72,3 +72,10 @@ jobs:
     image_mode: every-sector
     format: vmdk
     keep_images: 1
+
+# Automatic updates from signed GitHub releases (on by default).
+update:
+  enabled: true
+  channel: stable          # "canary" installs new releases right away; stable waits 24 h
+  window: "04:00-06:00"    # local server time; never during a running job
+  beta: false
