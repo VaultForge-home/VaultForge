@@ -34,12 +34,18 @@ mkdir -p config/includes.binary/vaultforge
 "$AGENT" emit-empty-slot > config/includes.binary/vaultforge/recovery.slot
 
 # Boot straight into recovery after 3 seconds (default menus wait for a key).
-cp -r /usr/share/live/build/bootloaders config/bootloaders
+mkdir -p config/bootloaders
+cp -r /usr/share/live/build/bootloaders/. config/bootloaders/
 ls config/bootloaders
 { grep -rlE 'set timeout|^[[:space:]]*timeout ' config/bootloaders || true; } | while read -r f; do
   sed -i -E 's/set timeout=[0-9]+/set timeout=3/; s/^([[:space:]]*)timeout [0-9]+/\1timeout 30/' "$f"
   echo "boot menu timeout set in $f"
 done
+# Show the BIOS boot menu on the serial port too (for automated boot tests).
+for f in config/bootloaders/isolinux/isolinux.cfg config/bootloaders/syslinux/syslinux.cfg; do
+  [ -f "$f" ] && sed -i '1i serial 0 115200' "$f"
+done
+grep -rn "timeout" config/bootloaders/isolinux config/bootloaders/grub-pc 2>/dev/null | head -20 || true
 
 lb build
 iso=$(ls -1 *.iso | head -n1)
