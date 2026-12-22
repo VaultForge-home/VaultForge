@@ -96,12 +96,27 @@ func Expand(ctx context.Context, r io.Reader, dst string) (int64, error) {
 // skipping all-zero chunks (holes in a file; left as-is on a disk, which
 // the recovery console discards first).
 func ExpandTo(ctx context.Context, r io.Reader, f *os.File, onProgress func(done int64)) (int64, error) {
+	return expandTo(ctx, r, f, false, onProgress)
+}
+
+// ExpandToDirty is ExpandTo for a target that may still hold old data (a
+// reused disk that could not be discarded): all-zero chunks are read back
+// and zeroed if they are not zero already, instead of being skipped.
+func ExpandToDirty(ctx context.Context, r io.Reader, f *os.File, onProgress func(done int64)) (int64, error) {
+	return expandTo(ctx, r, f, true, onProgress)
+}
+
+func expandTo(ctx context.Context, r io.Reader, f *os.File, dirty bool, onProgress func(done int64)) (int64, error) {
 	zr, err := zstd.NewReader(r)
 	if err != nil {
 		return 0, err
 	}
 	defer zr.Close()
 	buf := make([]byte, ChunkSize)
+	var have []byte
+	if dirty {
+		have = make([]byte, ChunkSize)
+	}
 	var off int64
 	last := time.Time{}
 	for {
@@ -110,7 +125,13 @@ func ExpandTo(ctx context.Context, r io.Reader, f *os.File, onProgress func(done
 		}
 		n, err := io.ReadFull(zr, buf)
 		if n > 0 {
-			if !bytes.Equal(buf[:n], zeroChunk[:n]) {
+			write := !bytes.Equal(buf[:n], zeroChunk[:n])
+			if !write && dirty {
+				if rn, rerr := f.ReadAt(have[:n], off); rerr != nil && rn < n || !bytes.Equal(have[:n], zeroChunk[:n]) {
+					write = true
+				}
+			}
+			if write {
 				if _, werr := f.WriteAt(buf[:n], off); werr != nil {
 					return off, werr
 				}
