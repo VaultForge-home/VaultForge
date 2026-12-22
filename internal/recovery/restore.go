@@ -216,7 +216,14 @@ func (r *Restorer) run(ctx context.Context, req Request, disk Disk) error {
 	// 1. Write the image.
 	r.set(1, "Writing disk image "+img.Name, 0)
 	r.log("Writing %s onto %s", img.Name, disk.Path)
-	_ = exec.CommandContext(ctx, "blkdiscard", "-f", disk.Path).Run() // zero thin/SSD disks fast; harmless if unsupported
+	// Zero thin/SSD disks fast. Where discard is unsupported the disk may
+	// still hold old data, so zero areas of the image are checked and written.
+	discarded := exec.CommandContext(ctx, "blkdiscard", "-f", disk.Path).Run() == nil
+	expand := block.ExpandTo
+	if !discarded {
+		r.log("Disk can't be discarded; zero areas will be checked as they are written")
+		expand = block.ExpandToDirty
+	}
 	b, err := storage.NewS3(*t)
 	if err != nil {
 		return err
@@ -231,7 +238,7 @@ func (r *Restorer) run(ctx context.Context, req Request, disk Disk) error {
 		return err
 	}
 	total := img.Meta.DiskSize
-	_, err = block.ExpandTo(ctx, rc, dev, func(done int64) {
+	_, err = expand(ctx, rc, dev, func(done int64) {
 		if total > 0 {
 			r.set(1, "Writing disk image "+img.Name, float64(done)/float64(total)*100)
 		}
