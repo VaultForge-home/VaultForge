@@ -62,6 +62,10 @@ find config/bootloaders -path '*grub*' \( -name 'splash.png' -o -name 'backgroun
 for f in $(find config/bootloaders -name 'stdmenu.cfg'); do
   sed -i -E 's/^(menu color title).*/\1 * #ff5eead4 #00000000 none/; s/^(menu color sel).*/\1 * #ff04211d #ff2dd4bf none/; s/^(menu color unsel).*/\1 * #ffe6edf3 #00000000 none/' "$f"
 done
+# Menu wording: "VaultForge Recovery" instead of "Live system", no GRUB title (the logo is the title).
+grep -rlE 'Live system|Live Boot Menu' config/bootloaders | while read -r f; do
+  sed -i -e 's/Live system/VaultForge Recovery/g' -e 's/^title-text: .*/title-text: ""/' "$f"
+done
 for t in $(find config/bootloaders -name 'theme.txt'); do echo "--- $t"; cat "$t"; done
 ls -la config/bootloaders/grub-pc config/bootloaders/grub-pc/live-theme 2>/dev/null || true
 
