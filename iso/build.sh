@@ -53,6 +53,18 @@ for f in config/bootloaders/isolinux/isolinux.cfg config/bootloaders/syslinux/sy
 done
 grep -rn "timeout" config/bootloaders/isolinux config/bootloaders/grub-pc 2>/dev/null | head -20 || true
 
+# VaultForge boot screens: replace every splash live-build ships.
+B=/src/iso/branding
+find config/bootloaders -name 'splash.svg*' | while read -r f; do cp "$B/splash.svg" "$f"; echo "branding: $f"; done
+find config/bootloaders -path '*grub*' -prune -o -name 'splash.png' -print | while read -r f; do cp "$B/splash.png" "$f"; echo "branding: $f"; done
+find config/bootloaders -path '*grub*' \( -name 'splash.png' -o -name 'background*.png' \) | while read -r f; do cp "$B/grub-splash.png" "$f"; echo "branding: $f"; done
+# Menu text colours that read on the dark splash (syslinux: ARGB).
+for f in $(find config/bootloaders -name 'stdmenu.cfg'); do
+  sed -i -E 's/^(menu color title).*/\1 * #ff5eead4 #00000000 none/; s/^(menu color sel).*/\1 * #ff04211d #ff2dd4bf none/; s/^(menu color unsel).*/\1 * #ffe6edf3 #00000000 none/' "$f"
+done
+for t in $(find config/bootloaders -name 'theme.txt'); do echo "--- $t"; cat "$t"; done
+ls -la config/bootloaders/grub-pc config/bootloaders/grub-pc/live-theme 2>/dev/null || true
+
 lb build
 iso=$(ls -1 *.iso | head -n1)
 mkdir -p /src/dist

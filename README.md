@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/brand/vaultforge-lockup.svg" alt="VaultForge" width="640"></p>
+
 # VaultForge
 
 Self-hosted server backup with restore and VM migration.
