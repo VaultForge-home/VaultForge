@@ -294,6 +294,9 @@ func (r *Restorer) run(ctx context.Context, req Request, disk Disk) error {
 	rs.OnStatus = func(st files.Status) {
 		r.set(3, "Laying the newest file backup on top", st.Fraction()*100)
 	}
+	// The disk image keeps sizes and modification times, so files that did
+	// not change since the image are skipped without reading them.
+	rs.Overwrite = "if-changed"
 	if err := rs.Restore(ctx, "latest", mnt, nil, jobs.SystemExcludes); err != nil {
 		return fmt.Errorf("restore files: %w", err)
 	}

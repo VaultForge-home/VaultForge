@@ -30,6 +30,9 @@ type Restic struct {
 	Env []string
 	// OnStatus receives live progress during Backup and Restore.
 	OnStatus func(Status)
+	// Overwrite is restic restore's --overwrite (always, if-changed, ...).
+	// Empty uses restic's default, which reads every existing file to compare.
+	Overwrite string
 }
 
 // Status is one of restic's progress messages.
@@ -234,6 +237,9 @@ func (r *Restic) Check(ctx context.Context, subsetPercent int) error {
 // Restoring into a side-by-side folder is the safe default.
 func (r *Restic) Restore(ctx context.Context, snapshotID, target string, include, exclude []string) error {
 	args := []string{"restore", snapshotID, "--target", target, "--json"}
+	if r.Overwrite != "" {
+		args = append(args, "--overwrite", r.Overwrite)
+	}
 	for _, i := range include {
 		args = append(args, "--include", i)
 	}
