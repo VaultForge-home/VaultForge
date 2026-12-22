@@ -292,13 +292,7 @@ func (r *Restorer) run(ctx context.Context, req Request, disk Disk) error {
 	defer os.Remove(keyFile.Name())
 	rs := jobs.RemoteRestic(&config.Config{Restic: config.ResticSettings{Binary: r.Restic, PasswordFile: keyFile.Name()}}, *t, req.Server)
 	rs.OnStatus = func(st files.Status) {
-		done := st.BytesRestored
-		if done == 0 {
-			done = st.BytesDone
-		}
-		if st.TotalBytes > 0 {
-			r.set(3, "Laying the newest file backup on top", float64(done)/float64(st.TotalBytes)*100)
-		}
+		r.set(3, "Laying the newest file backup on top", st.Fraction()*100)
 	}
 	if err := rs.Restore(ctx, "latest", mnt, nil, jobs.SystemExcludes); err != nil {
 		return fmt.Errorf("restore files: %w", err)

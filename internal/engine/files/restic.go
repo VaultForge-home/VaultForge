@@ -42,6 +42,29 @@ type Status struct {
 	// restore reports these instead of bytes_done/total_bytes
 	BytesRestored int64 `json:"bytes_restored"`
 	FilesRestored int64 `json:"files_restored"`
+	// files already up to date are skipped, not restored
+	BytesSkipped int64 `json:"bytes_skipped"`
+	FilesSkipped int64 `json:"files_skipped"`
+}
+
+// Fraction is how far along a backup or restore is, 0..1. Restores count
+// skipped (already up to date) bytes as done.
+func (s Status) Fraction() float64 {
+	if s.Percent > 0 {
+		return s.Percent
+	}
+	done := s.BytesDone
+	if r := s.BytesRestored + s.BytesSkipped; r > done {
+		done = r
+	}
+	if s.TotalBytes <= 0 {
+		return 0
+	}
+	f := float64(done) / float64(s.TotalBytes)
+	if f > 1 {
+		f = 1
+	}
+	return f
 }
 
 // Snapshot is one restore point as restic reports it.

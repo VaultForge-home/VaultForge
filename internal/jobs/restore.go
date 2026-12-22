@@ -183,10 +183,7 @@ func (r *Runner) restore(ctx context.Context, req RestoreRequest, run *Run) (Res
 	}
 
 	rs.OnStatus = func(st files.Status) {
-		done := st.BytesRestored
-		if done == 0 {
-			done = st.BytesDone
-		}
+		done := int64(st.Fraction() * float64(st.TotalBytes))
 		r.setProgress(RestoreID, "Restoring from "+req.Source, done, st.TotalBytes)
 	}
 	var res RestoreResult
