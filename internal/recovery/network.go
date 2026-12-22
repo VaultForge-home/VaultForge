@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -124,6 +125,48 @@ func setStatic(ctx context.Context, ifname, addr, gw, dns string) error {
 		os.WriteFile("/etc/resolv.conf", []byte("nameserver "+dns+"\n"), 0o644)
 	}
 	return nil
+}
+
+// ensureDNS makes sure names resolve. The live system can boot with an
+// empty /etc/resolv.conf, so point it at systemd-resolved (which has the DNS
+// servers from DHCP) and fall back to public resolvers.
+func (c *Console) ensureDNS(ctx context.Context, host string) {
+	if resolves(ctx, host) {
+		return
+	}
+	c.say("Names don't resolve yet; fixing DNS…")
+	if _, err := os.Stat("/run/systemd/resolve/stub-resolv.conf"); err == nil {
+		os.Remove("/etc/resolv.conf")
+		os.Symlink("/run/systemd/resolve/stub-resolv.conf", "/etc/resolv.conf")
+		if resolves(ctx, host) {
+			c.say("✓ DNS working (systemd-resolved)")
+			return
+		}
+	}
+	os.Remove("/etc/resolv.conf")
+	os.WriteFile("/etc/resolv.conf", []byte("nameserver 1.1.1.1\nnameserver 8.8.8.8\n"), 0o644)
+	if resolves(ctx, host) {
+		c.say("✓ DNS working (1.1.1.1, 8.8.8.8)")
+		return
+	}
+	c.say("✗ Still can't resolve %s. Check that the network allows DNS.", host)
+}
+
+func resolves(ctx context.Context, host string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	// Pure-Go resolver re-reads /etc/resolv.conf, so a fix takes effect at once.
+	r := &net.Resolver{PreferGo: true}
+	addrs, err := r.LookupHost(ctx, host)
+	return err == nil && len(addrs) > 0
+}
+
+// hostOf returns the host name in a URL like https://vpn.example.com:443.
+func hostOf(u string) string {
+	if p, err := url.Parse(u); err == nil && p.Hostname() != "" {
+		return p.Hostname()
+	}
+	return u
 }
 
 // checkReachable tells whether the NetBird management server answers.

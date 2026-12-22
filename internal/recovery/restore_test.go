@@ -104,3 +104,14 @@ func TestDropLocalRepo(t *testing.T) {
 		t.Fatal("escaped the target root")
 	}
 }
+
+func TestHostOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://vpn.hardynetworks.net":       "vpn.hardynetworks.net",
+		"https://vpn.hardynetworks.net:33073": "vpn.hardynetworks.net",
+	} {
+		if got := hostOf(in); got != want {
+			t.Errorf("hostOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

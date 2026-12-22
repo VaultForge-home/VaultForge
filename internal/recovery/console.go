@@ -102,6 +102,7 @@ func (c *Console) Run(ctx context.Context) error {
 	var ip string
 	for {
 		c.ensureNetwork(ctx)
+		c.ensureDNS(ctx, hostOf(cfg.NetBirdURL))
 		c.say("Checking %s…", cfg.NetBirdURL)
 		if err := checkReachable(ctx, cfg.NetBirdURL); err != nil {
 			c.say("✗ Can't reach the NetBird server: %v", err)
