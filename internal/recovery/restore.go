@@ -294,6 +294,12 @@ func (r *Restorer) run(ctx context.Context, req Request, disk Disk) error {
 	rs.OnStatus = func(st files.Status) {
 		r.set(3, "Laying the newest file backup on top", st.Fraction()*100)
 	}
+	// The live system runs in RAM: keep restic's cache on the target disk
+	// (removed again below) and make it return memory sooner.
+	cache := filepath.Join(mnt, ".vaultforge-restic-cache")
+	os.MkdirAll(cache, 0o700)
+	defer os.RemoveAll(cache)
+	rs.Env = append(rs.Env, "RESTIC_CACHE_DIR="+cache, "GOGC=50")
 	// The disk image keeps sizes and modification times, so files that did
 	// not change since the image are skipped without reading them.
 	rs.Overwrite = "if-changed"

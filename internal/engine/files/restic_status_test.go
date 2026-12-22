@@ -14,3 +14,16 @@ func TestFractionCountsSkipped(t *testing.T) {
 		t.Fatalf("empty status: %v", f)
 	}
 }
+
+func TestTailBuffer(t *testing.T) {
+	b := newTail(5)
+	b.Write([]byte("abc"))
+	b.Write([]byte("defg"))
+	if got := string(b.Bytes()); got != "cdefg" {
+		t.Fatalf("got %q", got)
+	}
+	b.Write([]byte("0123456789"))
+	if got := string(b.Bytes()); got != "56789" {
+		t.Fatalf("got %q", got)
+	}
+}
