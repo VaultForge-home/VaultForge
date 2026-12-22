@@ -322,6 +322,15 @@ func (r *Restorer) run(ctx context.Context, req Request, disk Disk) error {
 			note = "Static network settings were switched to DHCP (old ones kept in /etc/netplan/vaultforge-disabled)."
 		}
 	}
+	// The image's initramfs only has the disk drivers of the old hardware
+	// (e.g. VirtIO); rebuild it with all drivers so it boots on this machine.
+	r.log("Rebuilding the boot image (initramfs) with drivers for any hardware…")
+	if err := rebuildInitramfs(ctx, mnt); err != nil {
+		r.log("Note: could not rebuild the initramfs: %v", err)
+		note += " The boot image could not be rebuilt for this hardware; if it hangs at boot, put the disk on a SATA controller."
+	} else {
+		r.log("✓ Boot image rebuilt")
+	}
 	// The local repository on the image is older than S3: drop it, so the
 	// agent downloads the full history from S3 before its next backup.
 	if err := dropLocalRepo(mnt, req.Server); err != nil {
@@ -458,4 +467,47 @@ func dropLocalRepo(root, server string) error {
 		return fmt.Errorf("unsafe repository path")
 	}
 	return os.RemoveAll(repo)
+}
+
+// rebuildInitramfs regenerates every initramfs on the restored system
+// without host-only driver selection, so the system finds its disk on
+// different hardware (VirtIO on a VPS → SCSI/SATA/NVMe on ESXi, Proxmox or
+// metal). The deferred umount -R of the target removes the mounts made here.
+func rebuildInitramfs(ctx context.Context, root string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	for _, d := range []string{"dev", "proc", "sys", "run"} {
+		if err := run(ctx, "mount", "--bind", "/"+d, filepath.Join(root, d)); err != nil {
+			return err
+		}
+	}
+	// /boot and /boot/efi may be separate partitions listed in fstab.
+	if out, err := exec.CommandContext(ctx, "chroot", root, "findmnt", "--fstab", "-n", "-o", "TARGET").Output(); err == nil {
+		for _, t := range strings.Fields(string(out)) {
+			if t == "/boot" || t == "/boot/efi" {
+				_ = run(ctx, "chroot", root, "mount", t)
+			}
+		}
+	}
+	has := func(bin string) bool {
+		for _, d := range []string{"usr/bin", "usr/sbin", "bin", "sbin"} {
+			if _, err := os.Stat(filepath.Join(root, d, bin)); err == nil {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("dracut"):
+		return run(ctx, "chroot", root, "dracut", "--force", "--no-hostonly", "--regenerate-all")
+	case has("update-initramfs"):
+		// initramfs-tools: MODULES=most includes the common storage drivers.
+		conf := filepath.Join(root, "etc", "initramfs-tools", "conf.d", "zz-vaultforge-restore")
+		if err := os.WriteFile(conf, []byte("MODULES=most\n"), 0o644); err != nil {
+			return err
+		}
+		defer os.Remove(conf)
+		return run(ctx, "chroot", root, "update-initramfs", "-u", "-k", "all")
+	}
+	return errors.New("neither dracut nor update-initramfs found")
 }
