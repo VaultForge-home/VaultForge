@@ -30,6 +30,8 @@ type Console struct {
 	In      *os.File  // keyboard
 	Version string
 	Restic  string
+
+	reader *bufio.Reader
 }
 
 func (c *Console) say(format string, a ...any) {
@@ -78,8 +80,7 @@ func (c *Console) Run(ctx context.Context) error {
 		fmt.Fprintln(c.Out)
 		if err != nil {
 			// no terminal (automated test): read a line
-			line, _ := bufio.NewReader(c.In).ReadString('\n')
-			pass = []byte(strings.TrimSpace(line))
+			pass = []byte(c.ask(""))
 		}
 		if cfg, err = Unseal(payload, string(pass)); err == nil {
 			break
@@ -98,9 +99,21 @@ func (c *Console) Run(ctx context.Context) error {
 	c.say("✓ Keys unlocked (%s)", strings.Join(names, ", "))
 
 	name := "recovery-" + randHex(2)
-	ip, err := joinNetBird(ctx, cfg, name)
-	if err != nil {
-		return err
+	var ip string
+	for {
+		c.ensureNetwork(ctx)
+		c.say("Checking %s…", cfg.NetBirdURL)
+		if err := checkReachable(ctx, cfg.NetBirdURL); err != nil {
+			c.say("✗ Can't reach the NetBird server: %v", err)
+		} else {
+			c.say("Joining NetBird as %s (up to 90 seconds)…", name)
+			if ip, err = joinNetBird(ctx, cfg, name); err == nil {
+				break
+			}
+			c.say("✗ %v", err)
+		}
+		c.say("Ctrl+Alt+F2 opens a shell if you want to look around.")
+		c.ask("Press Enter to try again… ")
 	}
 	c.say("✓ Joined NetBird as %s · %s", name, ip)
 
@@ -121,7 +134,12 @@ func joinNetBird(ctx context.Context, cfg *Config, name string) (string, error) 
 	_ = exec.CommandContext(ctx, "netbird", "service", "install").Run()
 	_ = exec.CommandContext(ctx, "netbird", "service", "start").Run()
 	time.Sleep(2 * time.Second)
-	out, err := exec.CommandContext(ctx, "netbird", "up", "--management-url", cfg.NetBirdURL, "--setup-key", cfg.SetupKey, "--hostname", name).CombinedOutput()
+	upCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(upCtx, "netbird", "up", "--management-url", cfg.NetBirdURL, "--setup-key", cfg.SetupKey, "--hostname", name).CombinedOutput()
+	if upCtx.Err() == context.DeadlineExceeded {
+		return "", errors.New("netbird up timed out after 90 seconds (is the management URL right, and is UDP/443 open?)")
+	}
 	if err != nil {
 		return "", fmt.Errorf("netbird up: %v: %s", err, strings.TrimSpace(string(out)))
 	}
