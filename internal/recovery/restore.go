@@ -331,6 +331,12 @@ func (r *Restorer) run(ctx context.Context, req Request, disk Disk) error {
 	} else {
 		r.log("✓ Boot image rebuilt")
 	}
+	// The restored kernel may have no driver for this machine's disk
+	// controller (a VPS kernel on ESXi's VMware Paravirtual, say).
+	if drv := diskDriver(disk.Path); drv != "" && !kernelHasDriver(mnt, drv) {
+		r.log("Note: the restored kernel has no %s driver", drv)
+		note += fmt.Sprintf(" The restored system has no driver for this disk controller (%s): move the disk to a SATA controller before starting it.", drv)
+	}
 	// The local repository on the image is older than S3: drop it, so the
 	// agent downloads the full history from S3 before its next backup.
 	if err := dropLocalRepo(mnt, req.Server); err != nil {
@@ -510,4 +516,66 @@ func rebuildInitramfs(ctx context.Context, root string) error {
 		return run(ctx, "chroot", root, "update-initramfs", "-u", "-k", "all")
 	}
 	return errors.New("neither dracut nor update-initramfs found")
+}
+
+// storageDrivers are kernel drivers that can sit under a disk.
+var storageDrivers = map[string]bool{
+	"vmw_pvscsi": true, "mptspi": true, "mptsas": true, "mpt3sas": true, "megaraid_sas": true,
+	"hv_storvsc": true, "virtio_scsi": true, "virtio_blk": true, "nvme": true, "ahci": true,
+	"ata_piix": true, "xen_blkfront": true, "BusLogic": true, "smartpqi": true, "hpsa": true,
+}
+
+// diskDriver names the controller driver of a disk such as /dev/sda, by
+// walking its sysfs device path upwards to the first storage driver.
+func diskDriver(dev string) string {
+	p, err := filepath.EvalSymlinks(filepath.Join("/sys/block", filepath.Base(dev), "device"))
+	if err != nil {
+		return ""
+	}
+	for ; p != "/" && p != "."; p = filepath.Dir(p) {
+		if d, err := os.Readlink(filepath.Join(p, "driver")); err == nil {
+			if n := filepath.Base(d); storageDrivers[n] {
+				return n
+			}
+		}
+	}
+	return ""
+}
+
+// kernelHasDriver reports whether any kernel on the restored system has the
+// driver, built in or as a module. Unknown layouts count as yes.
+func kernelHasDriver(root, drv string) bool {
+	kernels, _ := filepath.Glob(filepath.Join(root, "usr", "lib", "modules", "*"))
+	if len(kernels) == 0 {
+		kernels, _ = filepath.Glob(filepath.Join(root, "lib", "modules", "*"))
+	}
+	if len(kernels) == 0 {
+		return true
+	}
+	norm := func(s string) string { return strings.ReplaceAll(s, "-", "_") }
+	want := norm(drv)
+	for _, k := range kernels {
+		if b, err := os.ReadFile(filepath.Join(k, "modules.builtin")); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				if norm(strings.TrimSuffix(filepath.Base(l), ".ko")) == want {
+					return true
+				}
+			}
+		}
+		found := false
+		filepath.WalkDir(filepath.Join(k, "kernel"), func(p string, d os.DirEntry, err error) error {
+			if err != nil || found {
+				return nil
+			}
+			n := d.Name()
+			if i := strings.Index(n, ".ko"); i > 0 && norm(n[:i]) == want {
+				found = true
+			}
+			return nil
+		})
+		if found {
+			return true
+		}
+	}
+	return false
 }

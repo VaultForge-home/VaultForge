@@ -115,3 +115,19 @@ func TestHostOf(t *testing.T) {
 		}
 	}
 }
+
+func TestKernelHasDriver(t *testing.T) {
+	root := t.TempDir()
+	k := filepath.Join(root, "usr", "lib", "modules", "7.0.0-14-generic")
+	os.MkdirAll(filepath.Join(k, "kernel", "drivers", "scsi"), 0o755)
+	os.WriteFile(filepath.Join(k, "kernel", "drivers", "scsi", "virtio_scsi.ko.zst"), nil, 0o644)
+	os.WriteFile(filepath.Join(k, "modules.builtin"), []byte("kernel/drivers/ata/ahci.ko\n"), 0o644)
+	for drv, want := range map[string]bool{"virtio_scsi": true, "ahci": true, "vmw_pvscsi": false} {
+		if got := kernelHasDriver(root, drv); got != want {
+			t.Errorf("%s: got %v want %v", drv, got, want)
+		}
+	}
+	if !kernelHasDriver(t.TempDir(), "vmw_pvscsi") {
+		t.Error("unknown layout should count as yes")
+	}
+}

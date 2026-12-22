@@ -47,6 +47,7 @@ func (c *Console) say(format string, a ...any) {
 // Run unlocks the ISO, joins NetBird and serves the app. It only returns on
 // a fatal error.
 func (c *Console) Run(ctx context.Context) error {
+	c.banner()
 	c.say("VaultForge Recovery %s", c.Version)
 	c.say("%s", strings.Repeat("─", 70))
 	var payload []byte
@@ -237,4 +238,17 @@ func (c *Console) server(cfg *Config, ip, name string) (*http.Server, error) {
 			ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert,
 		},
 	}, nil
+}
+
+// banner prints the VaultForge logo in teal, sized to the screen.
+func (c *Console) banner() {
+	lines := bannerNarrow
+	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w >= 90 {
+		lines = bannerWide
+	}
+	fmt.Fprint(c.Out, "\x1b[2J\x1b[H\n")
+	for _, l := range lines {
+		fmt.Fprintf(c.Out, "  \x1b[1;36m%s\x1b[0m\n", l)
+	}
+	fmt.Fprintf(c.Out, "  \x1b[90m%s\x1b[0m\n\n", "BACKUP · RESTORE · RECOVER")
 }
