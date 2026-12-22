@@ -8,6 +8,7 @@ Conflicts=getty@tty1.service
 ExecStart=/usr/local/bin/vaultforge-agent recovery
 StandardInput=tty
 StandardOutput=tty
+StandardError=journal+console
 TTYPath=/dev/tty1
 TTYReset=yes
 TTYVHangup=yes

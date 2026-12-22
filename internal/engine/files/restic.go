@@ -96,10 +96,36 @@ func (r *Restic) cmd(ctx context.Context, args ...string) *exec.Cmd {
 	return c
 }
 
+// tailBuffer keeps only the last max bytes written to it, so a chatty or
+// stuck restic cannot use up the machine's memory (the recovery ISO runs
+// entirely in RAM).
+type tailBuffer struct {
+	max int
+	b   []byte
+}
+
+func newTail(max int) *tailBuffer { return &tailBuffer{max: max} }
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if len(p) >= t.max {
+		t.b = append(t.b[:0], p[len(p)-t.max:]...)
+		return n, nil
+	}
+	if over := len(t.b) + len(p) - t.max; over > 0 {
+		t.b = append(t.b[:0], t.b[over:]...)
+	}
+	t.b = append(t.b, p...)
+	return n, nil
+}
+
+func (t *tailBuffer) Bytes() []byte { return t.b }
+
 func (r *Restic) run(ctx context.Context, args ...string) ([]byte, error) {
-	var out, errb bytes.Buffer
+	var out bytes.Buffer
+	errb := newTail(64 << 10)
 	c := r.cmd(ctx, args...)
-	c.Stdout, c.Stderr = &out, &errb
+	c.Stdout, c.Stderr = &out, errb
 	if err := c.Run(); err != nil {
 		return nil, fmt.Errorf("restic %s: %w: %s", args[0], err, bytes.TrimSpace(errb.Bytes()))
 	}
@@ -149,8 +175,8 @@ func (r *Restic) Backup(ctx context.Context, paths, excludes, tags []string) (*B
 // as they arrive and returning every other line (summary, errors).
 func (r *Restic) stream(ctx context.Context, args ...string) ([]byte, error) {
 	c := r.cmd(ctx, args...)
-	var errb bytes.Buffer
-	c.Stderr = &errb
+	errb := newTail(64 << 10)
+	c.Stderr = errb
 	pipe, err := c.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -158,7 +184,7 @@ func (r *Restic) stream(ctx context.Context, args ...string) ([]byte, error) {
 	if err := c.Start(); err != nil {
 		return nil, err
 	}
-	var keep bytes.Buffer
+	keep := newTail(1 << 20)
 	sc := bufio.NewScanner(pipe)
 	sc.Buffer(make([]byte, 64*1024), 4<<20)
 	for sc.Scan() {
@@ -175,8 +201,7 @@ func (r *Restic) stream(ctx context.Context, args ...string) ([]byte, error) {
 			}
 			continue
 		}
-		keep.Write(line)
-		keep.WriteByte('\n')
+		keep.Write(append(line, '\n'))
 	}
 	if err := c.Wait(); err != nil {
 		return nil, fmt.Errorf("restic %s: %w: %s", args[0], err, bytes.TrimSpace(errb.Bytes()))
